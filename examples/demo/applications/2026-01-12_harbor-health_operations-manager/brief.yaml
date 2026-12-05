@@ -1,0 +1,34 @@
+# ---- Application brief: fill this in (or just tell Claude in chat and it fills it in) ----
+company: "Harbor Health"                 # e.g. Acme Robotics
+role: "Operations Manager"                    # exact job title from the posting
+posting_url: ""             # optional
+date_created: "2026-01-12"            # YYYY-MM-DD (set by scripts/resume new / init)
+
+# Your direction for this product
+theme: "operations leader who makes supply delivery accurate, safe, and measurable, ready to bring that to patient care"
+emphasis: [order accuracy and lean, team leadership, vendor contracts, technology rollout, safety, data and reporting]
+de_emphasize: [retail scheduling]
+undertone: "steady, results-first, plain language; patient-impact framing where true"
+headline: ""                # optional override for the title under your name
+template: "modern"                # optional: start from this template instead of your base (scripts/resume templates)
+
+# Output choices
+products: [resume]     # any of: resume, bio, cv. Add cv only when this role should get a tailored CV
+resume_format: one-page     # one-page | two-page
+cv:
+  mode: base                # base = send base/cv.tex unchanged | tailored = cv.tex in this folder
+  changes: []               # what to adapt, e.g. [rewrite profile for healthcare operations,
+                            #   lead with the most recent role, move publications up, relabel skills]
+bio:
+  person: third             # third | first
+  length: 2 paragraphs
+  audience: ""              # e.g. "conference program", "hiring manager intro email"
+
+# Provenance: strict = every claim must cite the profile (default when a profile exists)
+#             warn   = report unsourced claims but don't fail
+#             off    = skip checks (default when there is no profile); banned terms are still enforced
+provenance: strict
+
+# Lifecycle
+status: draft               # draft | review | sent | archived
+sent_on: ""                 # YYYY-MM-DD, set when submitted

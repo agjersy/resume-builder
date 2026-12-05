@@ -1,0 +1,10 @@
+name: Modern
+description: >-
+  One-page resume with a full-width color header band, a left date gutter, and skill tags. Clean and current without
+  being busy.
+pages: resume 1
+best_for: product, design, operations, business, and startup roles; anyone who wants a contemporary look
+ats_friendly: mostly (single reading order; the header band is a background shape)
+customize:
+  - Palette (band, accent, tag fill) and the gutter and band sizes are at the top of the .tex file.
+  - Building blocks are \header, \entry{dates}{title}{organization}, \tag, and \tagrow.

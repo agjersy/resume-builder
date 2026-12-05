@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""export_public: copy the TOOL (never your data) into a clean folder for a public repository, then scan it for leaks.
+
+  scripts/export_public DEST [--force]
+
+1. Copies an allowlist of tool paths (scripts, templates, fonts, docs, AI instructions, the fictional demo). Your
+   profile/, base/, applications/ (except the _template scaffold), local/, and every other path are never copied.
+2. Builds a list of private terms at run time, so the list itself is never published: identity fields from your profile
+   (name, email, phone, LinkedIn, location), context organizations and locations, context ids, banned terms, company and
+   recruiter names from every application's brief.yaml, git author names and emails, and any extra lines in
+   local/export-denylist.txt (one term per line, # for comments).
+3. Scans every exported text file, PDF text and metadata, and file name for those terms. Any hit fails the export.
+4. Checks and builds the demo workspace from the export, to prove it works without your data.
+
+Exit status 0 only when the export is clean and the demo checks and builds. Review DEST by hand before publishing it.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resume_lib import APP_ROOTS, LOCAL, TOOL, load_profile  # noqa: E402
+
+ALLOW = [
+    "AGENTS.md", "CLAUDE.md", "README.md", "CHANGELOG.md", ".gitignore", "LICENSE",
+    ".claude/skills", ".github", "docs/WORKFLOW.md", "fonts", "scripts", "templates", "examples",
+    "applications/_template",
+]
+SKIP_PARTS = {"__pycache__", ".DS_Store"}
+SKIP_SUFFIXES = {".aux", ".log", ".out", ".pyc"}
+BINARY_OK = {".otf", ".png"}
+PUBLIC_OK = ["github.com/agjersy/resume-builder"]   # the public repository's own address may appear in its docs
+COMMON_WORDS = {"community", "education", "work", "personal", "volunteer", "school", "military", "service", "research"}           # fonts and template previews; PDFs are scanned as text
+
+
+def private_terms() -> list[str]:
+    prof = load_profile()
+    terms: set[str] = set()
+    ident = prof.identity or {}
+    for k in ("name", "name_citation", "email", "phone", "linkedin", "location"):
+        v = str(ident.get(k) or "").strip()
+        if v:
+            terms.add(v)
+    name = str(ident.get("name") or "")
+    terms.update(w for w in re.split(r"\W+", name) if len(w) >= 4)            # given and family names
+    if ident.get("phone"):
+        digits = re.sub(r"\D", "", str(ident["phone"]))
+        terms.update({digits[-10:], digits[-7:]} if len(digits) >= 10 else {digits})
+    if ident.get("email"):
+        terms.add(str(ident["email"]).split("@")[0])
+    if ident.get("linkedin"):
+        terms.add(str(ident["linkedin"]).rstrip("/").split("/")[-1])
+    for cid, ctx in prof.contexts.items():
+        if cid.lower() not in COMMON_WORDS:     # an id like "community" is an ordinary word, not a leak
+            terms.add(cid)
+        for k in ("org", "location"):
+            if ctx.get(k):
+                terms.add(str(ctx[k]).strip())
+    terms.update(prof.banned_terms)
+    for root in APP_ROOTS:
+        if not root.exists():
+            continue
+        for d in root.iterdir():
+            b = d / "brief.yaml"
+            if d.name.startswith("_") or not b.exists():
+                continue
+            import yaml
+            try:
+                brief = yaml.safe_load(b.read_text()) or {}
+            except yaml.YAMLError:
+                continue
+            for k in ("company", "recruiter"):
+                for part in re.split(r"[,;@]", str(brief.get(k) or "")):
+                    if len(part.strip()) >= 3:
+                        terms.add(part.strip())
+    out = subprocess.run(["git", "log", "--format=%an%n%ae"], cwd=TOOL, capture_output=True, text=True).stdout
+    for line in set(out.splitlines()):
+        line = line.strip()
+        if line and not line.lower().endswith(("noreply@anthropic.com",)) and line.lower() != "claude":
+            terms.add(line)
+            if "@" in line:
+                terms.add(line.split("@")[0].split("+")[-1])
+    extra = LOCAL / "export-denylist.txt"
+    if extra.exists():
+        terms.update(l.strip() for l in extra.read_text().splitlines() if l.strip() and not l.strip().startswith("#"))
+    return sorted(t for t in terms if len(t) >= 3)
+
+
+def matcher(terms: list[str]):
+    pats = []
+    for t in terms:
+        esc = re.escape(t)
+        # purely alphanumeric terms must match as whole words (a short id must not hit inside a longer word)
+        pats.append(rf"(?<![A-Za-z0-9]){esc}(?![A-Za-z0-9])" if re.fullmatch(r"[A-Za-z0-9]+", t) else esc)
+    return re.compile("|".join(pats), re.I) if pats else None
+
+
+def copy_allowlist(dest: Path) -> list[Path]:
+    copied = []
+    for item in ALLOW:
+        src = TOOL / item
+        if not src.exists():
+            continue
+        files = [src] if src.is_file() else [p for p in src.rglob("*") if p.is_file()]
+        for f in files:
+            rel = f.relative_to(TOOL)
+            if SKIP_PARTS & set(rel.parts) or f.suffix in SKIP_SUFFIXES or "local" in rel.parts:
+                continue
+            if rel.parts[0] == "templates" and f.suffix == ".pdf":
+                continue
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dest / rel)
+            copied.append(dest / rel)
+    for s in ("scripts/resume", "scripts/export_public", "scripts/build.sh", "templates/_workspace/resume"):
+        if (dest / s).exists():
+            (dest / s).chmod(0o755)
+    return copied
+
+
+def scan(dest: Path, files: list[Path], rx) -> list[str]:
+    hits = []
+    for f in files:
+        rel = f.relative_to(dest)
+        if rx and rx.search(str(rel)):
+            hits.append(f"{rel}: private term in the file name")
+        if f.suffix == ".pdf":
+            text = subprocess.run(["pdftotext", str(f), "-"], capture_output=True, text=True).stdout
+            text += subprocess.run(["pdfinfo", str(f)], capture_output=True, text=True).stdout
+        elif f.suffix in BINARY_OK:
+            continue
+        else:
+            try:
+                text = f.read_text()
+            except UnicodeDecodeError:
+                hits.append(f"{rel}: unexpected binary file")
+                continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if str(rel) == "LICENSE" and line.startswith("Copyright (c)"):
+                continue                                   # the copyright holder is named on purpose
+            for ok in PUBLIC_OK:
+                line = line.replace(ok, "")
+            m = rx.search(line) if rx else None
+            if m:
+                hits.append(f"{rel}:{i}: '{m.group(0)}'")
+    return hits
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(__doc__)
+        return 0
+    dest = Path(argv[0]).expanduser().resolve()
+    if dest.is_relative_to(TOOL):
+        sys.exit("DEST must be outside this repository")
+    if dest.exists() and any(dest.iterdir()):
+        if "--force" not in argv:
+            sys.exit(f"{dest} is not empty (use --force to replace it)")
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+
+    files = copy_allowlist(dest)
+    terms = private_terms()
+    hits = scan(dest, files, matcher(terms))
+    print(f"exported {len(files)} files to {dest}")
+    print(f"leak scan: {len(terms)} private terms (built from your profile, applications, git authors, local/export-denylist.txt)")
+    if hits:
+        print(f"LEAKS FOUND ({len(hits)}). Nothing is clean until these are fixed in the tool files:")
+        for h in hits[:200]:
+            print("  ", h)
+        return 1
+    print("leak scan: clean")
+
+    env_cmd = [str(dest / "scripts" / "resume"), "--home", str(dest / "examples" / "demo")]
+    ok = True
+    for args in (["check"], ["check", "harbor"], ["build"], ["build", "harbor"]):
+        r = subprocess.run(env_cmd + args, capture_output=True, text=True)
+        last = (r.stdout.strip().splitlines() or [""])[-1]
+        print(f"demo {' '.join(args):14} → {'ok' if r.returncode == 0 else 'FAILED'}  {last}")
+        ok &= r.returncode == 0
+    for f in (dest / "examples").rglob("*"):          # byproducts of the demo run above
+        if f.suffix in SKIP_SUFFIXES:
+            f.unlink()
+    for d in list(dest.rglob("__pycache__")):
+        shutil.rmtree(d, ignore_errors=True)
+    if not ok:
+        return 1
+    print("\nNext: read every file in DEST once yourself, then publish it as a NEW repository (fresh history).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

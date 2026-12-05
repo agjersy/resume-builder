@@ -1,0 +1,532 @@
+#!/usr/bin/env python3
+"""resume: command-line front end for the resume builder (no AI required).
+
+  scripts/resume new "Company" "Role" [--template ID] [--jd FILE] [--cv] [--local] [--dir NAME] [--no-copy]
+  scripts/resume init APP [--company C] [--role R] [--cv] [--template ID]   fill in a hand-made folder
+  scripts/resume status [APP]          what exists, what's missing, and the next step
+  scripts/resume check  [APP | base | DIR]   provenance check (writes provenance.md); default: base
+  scripts/resume build  [APP | base | DIR]   XeLaTeX → PDF; default: base
+  scripts/resume sent   APP [--date YYYY-MM-DD]   mark as submitted (status, sent_on, changelog)
+  scripts/resume track | untrack APP   move an application between applications/ and local/applications/
+  scripts/resume index                 regenerate applications/INDEX.md (tracked applications only)
+  scripts/resume templates             list the templates you can start from
+  scripts/resume template copy ID NEW [--local]   copy a template to templates/NEW to customize it
+  scripts/resume base init [--template ID] [--force]   create base/ (your base resume, CV, bio) from a template
+  scripts/resume workspace init [DIR]  set up a private data repo that holds this builder as a git submodule
+  scripts/resume workspace sync        after updating the submodule: refresh the wrapper and the copied skills
+
+Global: --home DIR (or RESUME_HOME=DIR) works on another workspace, e.g. `--home examples/demo`. Otherwise the workspace is
+the nearest folder (from the current directory up) with a profile/ or base/ folder, else the one holding this builder.
+
+APP is a folder path, a folder name, or any unique part of the folder name, company, or role ("acme").
+Hand-made folders work too: any folder under applications/ or local/applications/ counts.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import filecmp
+import json
+import re
+import shutil
+import subprocess
+import sys
+import os
+from pathlib import Path
+
+# --home must be applied before resume_lib computes its paths
+if "--home" in sys.argv:
+    i = sys.argv.index("--home")
+    if i + 1 >= len(sys.argv):
+        sys.exit("--home needs a directory")
+    os.environ["RESUME_HOME"] = str(Path(sys.argv[i + 1]).expanduser().resolve())
+    del sys.argv[i:i + 2]
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resume_lib import (BASE_DIRS, HOME, LOCAL, PRODUCT_FILES, TOOL, App, base_product,  # noqa: E402
+                        find_apps, get_template, list_templates, load_profile, rel, resolve_app, template)
+
+TEMPLATE_DIR = next(d for d in (HOME / "applications" / "_template", TOOL / "applications" / "_template") if d.exists())
+
+
+def slug(s: str, n: int = 40) -> str:
+    """Lowercase, hyphen-separated; truncated at a word boundary so names never end mid-word."""
+    s = re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+    if len(s) > n:
+        s = s[: n + 1].rsplit("-", 1)[0] if "-" in s[: n + 1] else s[:n]
+    return s.rstrip("-")
+
+
+def git(*args) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=HOME, capture_output=True, text=True)
+
+
+# ----------------------------------------------------------------------------- new
+def cmd_new(a) -> int:
+    root = LOCAL / "applications" if a.local else HOME / "applications"
+    root.mkdir(parents=True, exist_ok=True)
+    dest = root / (a.dir or f"{a.date}_{slug(a.company, 30)}_{slug(a.role)}")
+    if dest.exists():
+        print(f"already exists: {rel(dest)}  (use `scripts/resume status {dest.name}`)")
+        return 1
+    dest.mkdir()
+    for f in TEMPLATE_DIR.iterdir():
+        if not (dest / f.name).exists():
+            shutil.copy(f, dest / f.name)
+
+    brief = (dest / "brief.yaml").read_text()
+    brief = re.sub(r'^company: ""', f"company: {json.dumps(a.company)}", brief, flags=re.M)
+    brief = re.sub(r'^role: ""', f"role: {json.dumps(a.role)}", brief, flags=re.M)
+    brief = re.sub(r'^date_created: ""', f'date_created: "{a.date}"', brief, flags=re.M)
+    if a.template:
+        get_template(a.template)  # fail early on a typo
+        brief = re.sub(r'^template: ""', f'template: "{a.template}"', brief, flags=re.M)
+    if a.cv:
+        brief = brief.replace("products: [resume, bio]", "products: [resume, bio, cv]", 1)
+        brief = brief.replace("  mode: base ", "  mode: tailored", 1)
+    (dest / "brief.yaml").write_text(brief)
+    if a.jd:
+        (dest / "job-description.md").write_text(Path(a.jd).read_text())
+
+    copied = []
+    if not a.no_copy:
+        for name in (["resume.tex"] + (["cv.tex"] if a.cv else [])):
+            src = template(name, a.template)
+            if src:
+                shutil.copy(src, dest / name)
+                copied.append(f"{name} (from {rel(src)})")
+
+    (dest / "CHANGELOG.md").write_text(
+        f"# {a.company}: {a.role}\n\n"
+        "Versions of this product. `vN` = sent or major rework; `vN.M` = edits.\n"
+        "Tag who made each change: [owner] or [claude] (or the name of another AI harness).\n\n"
+        f"## v0 ({a.date}) [{a.author}]\n- Folder created"
+        + (f"; starting copies: {', '.join(copied)}" if copied else "") + ".\n")
+
+    if not a.local:
+        cmd_index(None, quiet=True)
+    where = "private, git-ignored" if a.local else "tracked"
+    print(f"created {rel(dest)}  ({where})")
+    print("next: paste the posting into job-description.md, fill in brief.yaml, then edit resume.tex "
+          "or ask your AI harness to tailor it (e.g. /tailor in Claude Code).")
+    return 0
+
+
+# ----------------------------------------------------------------------------- init
+def cmd_init(a) -> int:
+    """Fill in whatever a hand-made folder is missing. Never overwrites an existing file."""
+    app = resolve_app(a.app)
+    added = []
+    if not (app.path / "brief.yaml").exists():
+        brief = (TEMPLATE_DIR / "brief.yaml").read_text()
+        company = a.company or app.company()
+        brief = re.sub(r'^company: ""', f"company: {json.dumps(company)}", brief, flags=re.M)
+        if a.role:
+            brief = re.sub(r'^role: ""', f"role: {json.dumps(a.role)}", brief, flags=re.M)
+        brief = re.sub(r'^date_created: ""', f'date_created: "{a.date}"', brief, flags=re.M)
+        if a.template:
+            brief = re.sub(r'^template: ""', f'template: "{a.template}"', brief, flags=re.M)
+        if a.cv:
+            brief = brief.replace("products: [resume, bio]", "products: [resume, bio, cv]", 1)
+            brief = brief.replace("  mode: base ", "  mode: tailored", 1)
+        (app.path / "brief.yaml").write_text(brief)
+        added.append("brief.yaml" + ("" if a.company else f" (company guessed as '{company}': check it)"))
+    for n in ("job-description.md", "background.md"):
+        if not (app.path / n).exists():
+            shutil.copy(TEMPLATE_DIR / n, app.path / n)
+            added.append(n)
+    choice = a.template or (str(app.brief().get("template") or "").strip() or None)
+    for name in (["resume.tex"] + (["cv.tex"] if a.cv else [])):
+        src = template(name, choice)
+        if src and not (app.path / name).exists() and not a.no_copy:
+            shutil.copy(src, app.path / name)
+            added.append(f"{name} (copy of {rel(src)})")
+    if not (app.path / "CHANGELOG.md").exists():
+        title = f"{app.company()}" + (f": {app.role()}" if app.role() else "")
+        (app.path / "CHANGELOG.md").write_text(
+            f"# {title}\n\nVersions of this product. `vN` = sent or major rework; `vN.M` = edits.\n"
+            "Tag who made each change: [owner] or [claude] (or the name of another AI harness).\n\n"
+            f"## v0 ({a.date}) [{a.author}]\n- Folder initialized: added {', '.join(x.split(' ')[0] for x in added) or 'nothing'}.\n")
+        added.append("CHANGELOG.md")
+    if app.tracked:
+        cmd_index(None, quiet=True)
+    print(f"{app.rel()}: " + ("added " + "; ".join(added) if added else "nothing missing"))
+    return 0
+
+
+# ----------------------------------------------------------------------------- status
+def _versions(app: App) -> list[str]:
+    cl = app.path / "CHANGELOG.md"
+    if not cl.exists():
+        return []
+    return [l[3:].split()[0] for l in cl.read_text().splitlines() if re.match(r"^## v\d", l)]
+
+
+def _product_state(app: App, name: str) -> str:
+    f = app.path / name
+    if not f.exists():
+        return "—"
+    choice = str(app.brief().get("template") or "").strip() or None
+    starts = {p for p in (base_product(name), template(name, choice) if choice else None, template(name)) if p}
+    if any(filecmp.cmp(f, p, shallow=False) for p in starts):
+        return "copy of base (not tailored yet)"
+    pdf = f.with_suffix(".pdf")
+    if f.suffix == ".tex":
+        if not pdf.exists():
+            return "draft (no PDF yet)"
+        return "edited since last PDF build" if _newer(f, pdf) else "built"
+    return "present"
+
+
+def _newer(a: Path, b: Path) -> bool:
+    """Is a newer than b? Uses commit times for committed files (checkouts reset mtimes), mtimes otherwise."""
+    def dirty(f: Path) -> bool:
+        r = git("status", "--porcelain", "--", str(f))
+        return r.returncode != 0 or bool(r.stdout.strip())
+
+    def ctime(f: Path) -> int:
+        out = git("log", "-1", "--format=%ct", "--", str(f)).stdout.strip()
+        return int(out) if out else 0
+    if not a.is_relative_to(LOCAL) and not dirty(a) and not dirty(b) and ctime(a) and ctime(b):
+        return ctime(a) > ctime(b)
+    return a.stat().st_mtime > b.stat().st_mtime
+
+
+def _uncommitted(app: App) -> list[str]:
+    if not app.tracked:
+        return []
+    out = git("status", "--porcelain", "--", str(app.path)).stdout.splitlines()
+    return [l[3:] for l in out]
+
+
+def status_one(app: App) -> int:
+    import check_provenance  # noqa: E402
+    b = app.brief()
+    prof = load_profile()
+    print(f"{app.rel()}  ({'tracked' if app.tracked else 'PRIVATE: local, git-ignored'})")
+    guessed = "" if b.get("company") else "  (company guessed from folder name)"
+    print(f"  company / role : {app.company() or '?'} / {app.role() or '?'}{guessed}")
+    print(f"  status         : {b.get('status', 'draft')}"
+          + (f" (sent {b['sent_on']})" if b.get("sent_on") else "")
+          + f"   versions: {', '.join(_versions(app)) or 'none logged'}")
+    print("  inputs:")
+    for n, why in (("job-description.md", "the posting"), ("background.md", "intel/notes (optional)"),
+                   ("brief.yaml", "theme, emphasis, undertone, products")):
+        f = app.path / n
+        ok = f.exists() and len(f.read_text().strip()) > 0 and "Paste the full job description" not in f.read_text()[:200]
+        print(f"    [{'x' if ok else ' '}] {n:20} {why}")
+    if b:
+        missing = [k for k in ("theme", "undertone", "emphasis") if not b.get(k)]
+        if missing:
+            print(f"        brief.yaml unset: {', '.join(missing)}")
+    print("  products:")
+    wanted = b.get("products") or ["resume"]
+    for n in PRODUCT_FILES:
+        key = {"resume.tex": "resume", "cv.tex": "cv", "bio.md": "bio"}[n]
+        st = _product_state(app, n)
+        if st == "—" and key not in wanted:
+            continue
+        print(f"    {n:12} {st}{'' if key in wanted else '   (not in brief products)'}")
+    has_products = any((app.path / n).exists() for n in PRODUCT_FILES)
+    r = check_provenance.check(app.path, write=False, quiet=True) if has_products else None
+    if r:
+        print(f"  provenance     : {r['mode']}: {len(r['errors'])} errors, {len(r['warnings'])} warnings")
+    dirty = _uncommitted(app)
+    if dirty:
+        print(f"  uncommitted    : {', '.join(Path(d).name for d in dirty)}")
+
+    # next step
+    nxt = []
+    jd = app.path / "job-description.md"
+    if not jd.exists() or "Paste the full job description" in jd.read_text()[:200]:
+        nxt.append("add the posting to job-description.md")
+    if not (app.path / "brief.yaml").exists():
+        nxt.append(f"`scripts/resume init {app.name}` to add brief.yaml/CHANGELOG.md (nothing is overwritten)")
+    elif not b.get("theme"):
+        nxt.append("set theme/undertone/emphasis in brief.yaml (or let the AI propose them)")
+    for n in PRODUCT_FILES:
+        key = {"resume.tex": "resume", "cv.tex": "cv", "bio.md": "bio"}[n]
+        st = _product_state(app, n)
+        if key in wanted and st in ("—", "copy of base (not tailored yet)"):
+            nxt.append(f"tailor {n}")
+    if r and r["errors"]:
+        nxt.append("fix provenance errors (scripts/resume check)")
+    for n in ("resume.tex", "cv.tex"):
+        if _product_state(app, n) in ("draft (no PDF yet)", "edited since last PDF build"):
+            nxt.append(f"build {n} (scripts/resume build)")
+    if dirty:
+        nxt.append("log changes in CHANGELOG.md and commit")
+    if not nxt and b.get("status", "draft") != "sent":
+        nxt.append("review, then `scripts/resume sent` when submitted")
+    print("  next           : " + ("; ".join(nxt) if nxt else "nothing pending"))
+    return 0
+
+
+def cmd_status(a) -> int:
+    if a.app:
+        return status_one(resolve_app(a.app))
+    apps = find_apps()
+    if not apps:
+        print("no applications yet. Create one with: scripts/resume new \"Company\" \"Role\"")
+        return 0
+    print(f"{'application':48} {'where':8} {'status':8} {'version':8} products")
+    for app in apps:
+        prods = ",".join(n.split(".")[0] for n in PRODUCT_FILES if (app.path / n).exists()) or "—"
+        v = (_versions(app) or ["—"])[-1]
+        print(f"{app.name[:48]:48} {'tracked' if app.tracked else 'local':8} "
+              f"{str(app.brief().get('status', 'draft')):8} {v:8} {prods}")
+    print("\ndetails: scripts/resume status <app>")
+    return 0
+
+
+# ----------------------------------------------------------------------------- check / build
+def _target(q: str | None) -> Path:
+    """An application, `base` (also the default and `.`), or any folder holding resume.tex/cv.tex/bio.md."""
+    if q in (None, ".", "base"):
+        for d in BASE_DIRS:
+            if d.exists():
+                return d
+        raise SystemExit("no base/ yet. Create one with: scripts/resume base init --template <id>  (see: scripts/resume templates)")
+    for cand in (Path(q), HOME / q, TOOL / q):
+        if cand.is_dir() and any((cand / n).exists() for n in PRODUCT_FILES):
+            return cand.resolve()
+    return resolve_app(q).path
+
+
+def cmd_check(a) -> int:
+    import check_provenance  # noqa: E402
+    return 1 if check_provenance.check(_target(a.app))["errors"] else 0
+
+
+def cmd_build(a) -> int:
+    return subprocess.call([str(TOOL / "scripts" / "build.sh"), str(_target(a.app))])
+
+
+# ----------------------------------------------------------------------------- sent
+def cmd_sent(a) -> int:
+    app = resolve_app(a.app)
+    bf = app.path / "brief.yaml"
+    if not bf.exists():
+        shutil.copy(TEMPLATE_DIR / "brief.yaml", bf)
+    t = bf.read_text()
+    t = re.sub(r"^status:.*$", "status: sent               # draft | review | sent | archived", t, flags=re.M)
+    t = re.sub(r"^sent_on:.*$", f'sent_on: "{a.date}"', t, flags=re.M)
+    bf.write_text(t)
+    v = (_versions(app) or ["v1"])[-1]
+    with open(app.path / "CHANGELOG.md", "a") as f:
+        f.write(f"\n## {v} sent ({a.date}) [{a.author}]\n- Submitted. Further changes start a new version.\n")
+    print(f"{app.rel()}: marked sent on {a.date} at {v}. Commit the PDF so the sent version is in history.")
+    return 0
+
+
+# ----------------------------------------------------------------------------- track / untrack
+def _move(app: App, to_local: bool) -> int:
+    dest_root = LOCAL / "applications" if to_local else HOME / "applications"
+    if app.tracked != to_local:
+        print(f"{app.rel()} is already {'local' if to_local else 'tracked'}")
+        return 0
+    dest_root.mkdir(parents=True, exist_ok=True)
+    dest = dest_root / app.name
+    if to_local:
+        git("rm", "-r", "--cached", "-q", str(app.path))
+    shutil.move(str(app.path), str(dest))
+    cmd_index(None, quiet=True)
+    if to_local:
+        print(f"moved to {rel(dest)} (git-ignored). Commit to record the removal. "
+              "Note: earlier commits still contain it; rewriting history is a separate decision.")
+    else:
+        print(f"moved to {rel(dest)}. `git add` it to start tracking.")
+    return 0
+
+
+def cmd_track(a) -> int:
+    return _move(resolve_app(a.app), to_local=False)
+
+
+def cmd_untrack(a) -> int:
+    return _move(resolve_app(a.app), to_local=True)
+
+
+# ----------------------------------------------------------------------------- index
+def cmd_index(a, quiet: bool = False) -> int:
+    from build_index import build_index  # noqa: E402
+    out = build_index()
+    if not quiet:
+        print(rel(out))
+    return 0
+
+
+# ----------------------------------------------------------------------------- templates
+def cmd_templates(a) -> int:
+    ts = list_templates()
+    if not ts:
+        print("no templates found")
+        return 1
+    print(f"{'id':14} {'products':22} {'pages':10} description")
+    for t in ts:
+        print(f"{t.id:14} {', '.join(t.products()):22} {str(t.meta.get('pages', '')):10} "
+              f"{' '.join(str(t.meta.get('description', '')).split())}")
+        if a.verbose:
+            print(f"{'':14} source: {rel(t.path)}")
+    print("\nuse one: scripts/resume new \"Co\" \"Role\" --template <id>   or   scripts/resume base init --template <id>")
+    print("customize one: scripts/resume template copy <id> <new-id>   (then edit templates/<new-id>/)")
+    return 0
+
+
+def cmd_template_copy(a) -> int:
+    src = get_template(a.src)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.new):
+        raise SystemExit("template ids are lowercase letters, digits, and hyphens")
+    dest = (LOCAL if a.local else HOME) / "templates" / a.new
+    if dest.exists():
+        raise SystemExit(f"already exists: {rel(dest)}")
+    shutil.copytree(src.path, dest)
+    meta = dict(src.meta)
+    meta.update(name=a.new, based_on=src.id, description=f"Customized copy of '{src.id}'. "
+                + str(src.meta.get("description", "")).strip())
+    import yaml  # noqa: E402
+    (dest / "template.yaml").write_text(yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=110))
+    print(f"created {rel(dest)}  ({'private' if a.local else 'tracked'}). Edit its .tex files (palette and layout"
+          f" are at the top); use it with --template {a.new}.")
+    return 0
+
+
+def cmd_base_init(a) -> int:
+    dest = (LOCAL if a.local else HOME) / "base"
+    t = get_template(a.template)
+    files = [n for n in PRODUCT_FILES if t.file(n)]
+    clash = [n for n in files if (dest / n).exists()]
+    if clash and not a.force:
+        raise SystemExit(f"{rel(dest)} already has {', '.join(clash)} (use --force to replace them)")
+    dest.mkdir(parents=True, exist_ok=True)
+    for n in files:
+        shutil.copy(t.file(n), dest / n)
+    cl = dest / "CHANGELOG.md"
+    entry = f"\n## v0 ({a.date}) [{a.author}]\n- Base products ({', '.join(files)}) started from template '{t.id}'.\n"
+    if cl.exists():
+        cl.write_text(cl.read_text() + entry)
+    else:
+        cl.write_text("# Base products: changelog\n\nYour base resume, CV, and bio. Applications start from copies of them.\n"
+                      "Major version = new direction or structure; minor version = wording and fact fixes.\n" + entry)
+    print(f"{rel(dest)}: {', '.join(files)} from template '{t.id}'. Replace the placeholders, then "
+          "`scripts/resume check base` and `scripts/resume build base`.")
+    return 0
+
+
+WORKSPACE_FILES = {"resume": "scripts/resume", "AGENTS.md": "AGENTS.md", "CLAUDE.md": "CLAUDE.md",
+                   "README.md": "README.md", "gitignore": ".gitignore"}
+WORKSPACE_MANAGED = {"resume"}          # refreshed by `workspace sync`; the others are yours once created
+
+
+def _workspace(a, sync: bool) -> int:
+    ws = Path(a.dir or (HOME if sync else Path.cwd())).expanduser().resolve()
+    if ws == TOOL:
+        raise SystemExit("run this from your own data repo (the one that contains the builder as a submodule), not the builder")
+    tool_rel = os.path.relpath(TOOL, ws)
+    if tool_rel.startswith(".."):
+        print(f"note: the builder ({TOOL}) is not inside {ws}; the usual setup is a git submodule, "
+              "e.g. `git submodule add <builder repo URL> builder`", file=sys.stderr)
+    src = TOOL / "templates" / "_workspace"
+    done = []
+    for name, dest_rel in WORKSPACE_FILES.items():
+        dest = ws / dest_rel
+        if dest.exists() and not (sync and name in WORKSPACE_MANAGED):
+            continue
+        if sync and name not in WORKSPACE_MANAGED:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text((src / name).read_text().replace("__TOOL__", tool_rel))
+        if name == "resume":
+            dest.chmod(0o755)
+        done.append(dest_rel)
+    skills_src, skills_dest = TOOL / ".claude" / "skills", ws / ".claude" / "skills"
+    if skills_src.is_dir() and not skills_dest.is_symlink():
+        for d in sorted(p for p in skills_src.iterdir() if p.is_dir()):
+            if (skills_dest / d.name).exists() and not sync:
+                continue
+            shutil.rmtree(skills_dest / d.name, ignore_errors=True)
+            shutil.copytree(d, skills_dest / d.name)
+            done.append(f".claude/skills/{d.name}/")
+    fonts = ws / "fonts"
+    if not sync and not fonts.exists() and not fonts.is_symlink():
+        fonts.symlink_to(Path(tool_rel) / "fonts", target_is_directory=True)   # lets `xelatex resume.tex` find fonts directly
+        done.append("fonts -> " + str(Path(tool_rel) / "fonts"))
+    if not sync:
+        for d in ("profile", "applications"):
+            (ws / d).mkdir(exist_ok=True)
+    print(f"workspace {ws}: " + (", ".join(done) if done else "nothing to change"))
+    if not sync:
+        print("Next: add your facts to profile/ (see " + tool_rel + "/examples/demo/profile/), then "
+              "`scripts/resume base init --template sidebar` and `scripts/resume status`.")
+    return 0
+
+
+def cmd_workspace_init(a) -> int:
+    return _workspace(a, sync=False)
+
+
+def cmd_workspace_sync(a) -> int:
+    return _workspace(a, sync=True)
+
+
+def main() -> int:
+    today = dt.date.today().isoformat()
+    p = argparse.ArgumentParser(prog="resume", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    n = sub.add_parser("new", help="create an application folder")
+    n.add_argument("company"); n.add_argument("role")
+    n.add_argument("--jd", help="file with the job description")
+    n.add_argument("--cv", action="store_true", help="also tailor the CV")
+    n.add_argument("--local", action="store_true", help="private: create under local/applications/ (git-ignored)")
+    n.add_argument("--dir", help="folder name (default: <date>_<company>_<role>)")
+    n.add_argument("--no-copy", action="store_true", help="don't copy the base resume.tex/cv.tex in")
+    n.add_argument("--template", help="start from this template instead of your base (see `templates`)")
+    n.add_argument("--date", default=today)
+    n.add_argument("--author", default="owner", help="who is creating it, for the changelog (default: owner)")
+    n.set_defaults(fn=cmd_new)
+
+    for name, fn, h in (("status", cmd_status, "show state and next step"), ("check", cmd_check, "provenance check"),
+                        ("build", cmd_build, "build PDFs")):
+        s = sub.add_parser(name, help=h); s.add_argument("app", nargs="?"); s.set_defaults(fn=fn)
+
+    s = sub.add_parser("init", help="add missing scaffold files to an existing (hand-made) folder")
+    s.add_argument("app"); s.add_argument("--company"); s.add_argument("--role")
+    s.add_argument("--cv", action="store_true"); s.add_argument("--no-copy", action="store_true")
+    s.add_argument("--template", help="start from this template instead of your base")
+    s.add_argument("--date", default=today); s.add_argument("--author", default="owner")
+    s.set_defaults(fn=cmd_init)
+
+    s = sub.add_parser("sent", help="mark an application as submitted")
+    s.add_argument("app"); s.add_argument("--date", default=today); s.add_argument("--author", default="owner")
+    s.set_defaults(fn=cmd_sent)
+    for name, fn in (("track", cmd_track), ("untrack", cmd_untrack)):
+        s = sub.add_parser(name, help=f"{name} an application"); s.add_argument("app"); s.set_defaults(fn=fn)
+    s = sub.add_parser("index", help="regenerate applications/INDEX.md"); s.set_defaults(fn=cmd_index)
+
+    s = sub.add_parser("templates", help="list templates"); s.add_argument("-v", "--verbose", action="store_true")
+    s.set_defaults(fn=cmd_templates)
+    tp = sub.add_parser("template", help="manage templates").add_subparsers(dest="tcmd", required=True)
+    s = tp.add_parser("copy", help="copy a template to customize it")
+    s.add_argument("src"); s.add_argument("new"); s.add_argument("--local", action="store_true", help="under local/templates/")
+    s.set_defaults(fn=cmd_template_copy)
+    bp = sub.add_parser("base", help="manage your base products").add_subparsers(dest="bcmd", required=True)
+    s = bp.add_parser("init", help="create base/ from a template")
+    s.add_argument("--template", default="sidebar"); s.add_argument("--force", action="store_true")
+    s.add_argument("--local", action="store_true", help="under local/base/ (private)")
+    s.add_argument("--date", default=today); s.add_argument("--author", default="owner")
+    s.set_defaults(fn=cmd_base_init)
+
+    wp = sub.add_parser("workspace", help="set up a private data repo that uses this builder as a git submodule") \
+        .add_subparsers(dest="wcmd", required=True)
+    s = wp.add_parser("init", help="create the wrapper, AI instructions, skills, .gitignore, and folders (never overwrites)")
+    s.add_argument("dir", nargs="?", help="the workspace (default: the current directory)"); s.set_defaults(fn=cmd_workspace_init)
+    s = wp.add_parser("sync", help="after updating the builder: refresh the wrapper and the copied skills")
+    s.add_argument("dir", nargs="?", help="the workspace (default: the current one)"); s.set_defaults(fn=cmd_workspace_sync)
+
+    a = p.parse_args()
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

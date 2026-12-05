@@ -1,0 +1,139 @@
+% =====================================================================
+%  Resume template: CLASSIC (one page, single column, ATS-friendly: plain structure, no graphics)
+%  Compile with XeLaTeX:  xelatex resume.tex   (or: scripts/resume build <folder>)
+%  Customize: palette and margins just below. Sections are plain \section-like blocks, so reordering
+%  is cut-and-paste. Every claim gets a `% src:` comment (see docs/WORKFLOW.md).
+% =====================================================================
+\documentclass[10pt]{article}
+\usepackage[letterpaper,top=0.55in,bottom=0.5in,left=0.65in,right=0.65in]{geometry}
+\usepackage{fontspec}
+% ---------- Fonts: Inter (bundled in the tool's fonts/ folder, SIL Open Font License) ----------
+% scripts/build.sh passes the folder in; otherwise it is searched for from base/, templates/<id>/, applications/<folder>/,
+% local/..., or examples/<ws>/... folders, else a system-installed Inter is used. On Overleaf: upload the fonts/ folder too and choose the XeLaTeX compiler.
+\def\interpath{}
+\ifdefined\resumefontdir \edef\interpath{\resumefontdir}\else   % set by scripts/build.sh
+\IfFileExists{./fonts/Inter-Regular.otf}{\def\interpath{./fonts/}}{%
+  \IfFileExists{../fonts/Inter-Regular.otf}{\def\interpath{../fonts/}}{%
+    \IfFileExists{../../fonts/Inter-Regular.otf}{\def\interpath{../../fonts/}}{%
+      \IfFileExists{../../../fonts/Inter-Regular.otf}{\def\interpath{../../../fonts/}}{%
+        \IfFileExists{../../../../fonts/Inter-Regular.otf}{\def\interpath{../../../../fonts/}}{}}}}}
+\fi
+\ifx\interpath\empty
+  \setmainfont{Inter}[
+    UprightFont    = Inter Regular ,
+    ItalicFont     = Inter Italic ,
+    BoldFont       = Inter SemiBold ,
+    BoldItalicFont = Inter SemiBold Italic ,
+    FontFace       = {l}{n}{Inter Light} ,
+    FontFace       = {m}{n}{Inter Medium} ,
+    FontFace       = {eb}{n}{Inter Bold}
+  ]
+\else
+  \setmainfont{Inter}[
+    Path           = \interpath ,
+    Extension      = .otf ,
+    UprightFont    = *-Regular ,
+    ItalicFont     = *-Italic ,
+    BoldFont       = *-SemiBold ,
+    BoldItalicFont = *-SemiBoldItalic ,
+    FontFace       = {l}{n}{*-Light} ,
+    FontFace       = {m}{n}{*-Medium} ,
+    FontFace       = {eb}{n}{*-Bold}
+  ]
+\fi
+\newcommand{\light}{\fontseries{l}\selectfont}
+\newcommand{\medium}{\fontseries{m}\selectfont}
+\newcommand{\heavy}{\fontseries{eb}\selectfont}
+
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{ragged2e}
+\usepackage{amssymb}
+
+% ---------- Palette: change these two to restyle the whole page ----------
+\definecolor{ink}{HTML}{1F2328}      % body text
+\definecolor{accent}{HTML}{2F4A6D}   % name, section rules, role titles
+\definecolor{muted}{HTML}{5F6670}    % dates, locations
+
+\hypersetup{pdftitle={Your Name - Resume},pdfauthor={Your Name},pdfsubject={Resume}}
+\color{ink}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+% ---------- Building blocks ----------
+% \section{Title}: small-caps heading with a full-width rule
+\renewcommand{\section}[1]{%
+  \par\vspace{8pt}{\fontsize{10}{12}\selectfont\heavy\color{accent}\addfontfeatures{LetterSpace=8}\MakeUppercase{#1}}\par
+  \vspace{2pt}{\color{accent}\hrule height 0.8pt}\vspace{4pt}}
+% \role{Title}{Organization}{Location}{Dates}
+\newcommand{\role}[4]{%
+  \par\vspace{4pt}{\fontsize{9.8}{12}\selectfont\bfseries\color{accent}#1}%
+  \ifx&#2&\else{\fontsize{9.8}{12}\selectfont\enspace|\enspace #2}\fi
+  \hfill{\fontsize{8.6}{12}\selectfont\color{muted}#4}\par
+  \ifx&#3&\else{\fontsize{8.6}{11}\selectfont\itshape\color{muted}#3}\par\fi
+  \vspace{1pt}}
+\setlist[itemize]{leftmargin=12pt,labelsep=5pt,itemsep=1.4pt,topsep=1pt,parsep=0pt,label={\color{accent}\textbullet}}
+\newenvironment{bullets}{\fontsize{9.2}{11.6}\selectfont\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000\begin{itemize}}{\end{itemize}}
+\newcommand{\metric}[1]{{\bfseries #1}}
+% \skillrow{Label}{items}
+\newcommand{\skillrow}[2]{{\fontsize{9.2}{11.8}\selectfont\RaggedRight{\bfseries #1:}\enspace #2}\par\vspace{1.5pt}}
+
+% =====================================================================
+\begin{document}
+
+% ---------- Header ----------
+\begin{center}
+  {\fontsize{24}{28}\selectfont\heavy\color{accent}Your Name}\par
+  \vspace{3pt}
+  {\fontsize{10.4}{13}\selectfont\medium Your Professional Title}\par
+  \vspace{3pt}
+  {\fontsize{8.8}{11}\selectfont\color{muted}City, State\enspace$\cdot$\enspace +1-555-555-0100\enspace$\cdot$\enspace
+   \href{mailto:you@example.com}{you@example.com}\enspace$\cdot$\enspace
+   \href{https://www.linkedin.com/in/your-handle}{linkedin.com/in/your-handle}}\par
+\end{center}
+
+\section{Summary}
+% src: identity.summary.resume | verbatim
+{\fontsize{9.4}{12.4}\selectfont\RaggedRight
+Two to four sentences: who you are professionally, the kind of problems you solve, your strongest evidence, and what
+you bring next. Tailor this paragraph to every application.\par}
+
+\section{Experience}
+\role{Senior Title}{Most Recent Employer}{City, State}{2023 -- Present}
+\begin{bullets}
+  % src: example.fact-one | verbatim
+  \item Action verb + what you did + scope; end with a result and a \metric{number that matters}.
+  % src: example.fact-two | verbatim
+  \item Lead with the accomplishment the target role cares about most.
+  % src: example.fact-three | merged
+  \item Merge related facts when space is tight, and mark the src mode as `merged'.
+\end{bullets}
+
+\role{Earlier Title}{Most Recent Employer}{}{2020 -- 2023}
+\begin{bullets}
+  % src: example.fact-four | verbatim
+  \item A promotion at the same employer gets its own line with no repeated location.
+\end{bullets}
+
+\role{Role Title}{Previous Employer}{City, State}{2016 -- 2020}
+\begin{bullets}
+  % src: example.fact-five | verbatim
+  \item Two or three bullets for older roles; keep the ones that support this application's theme.
+  % src: example.fact-six | verbatim
+  \item Cut anything the target role won't care about.
+\end{bullets}
+
+\section{Skills}
+% src: skills.example | adapted
+\skillrow{Core}{Skill one, skill two, skill three}
+% src: skills.example | adapted
+\skillrow{Tools}{Tool one, tool two, tool three}
+
+\section{Education \& Certifications}
+\role{Degree, Major}{University}{}{Year}
+\role{Certification Name}{Issuer}{}{Year}
+
+\end{document}

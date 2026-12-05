@@ -1,0 +1,11 @@
+name: Sidebar
+description: >-
+  Two-column, one-page resume with a tinted sidebar (contact, a layered "skills stack" graphic, education, interests)
+  and a main column for summary, experience, and recognition. Includes a matching multi-page CV.
+pages: resume 1, CV 2+
+best_for: technical and specialist roles where a visual summary of a skill set helps; people with deep, layered expertise
+ats_friendly: partly (two columns and a graphic; keep a plain-text copy handy for strict applicant tracking systems)
+customize:
+  - Palette (ink, navy, accent, muted, sidebar) and layout lengths are defined at the top of each .tex file.
+  - The skills stack is a list of \stacklayer lines; add or remove layers and relabel the vertical bar.
+  - The CV's \cvname and \cvfootleft set the page header and footer.

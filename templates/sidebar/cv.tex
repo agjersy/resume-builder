@@ -1,0 +1,258 @@
+% =====================================================================
+%  CV template: SIDEBAR family (multi-page curriculum vitae with a left date column; pairs with the sidebar resume)
+%  Compile with XeLaTeX twice so "page X of Y" resolves:  xelatex cv.tex   (or: scripts/resume build <folder>)
+%  Customize: the name/footer settings and palette below; entries use \cventry, \cvcontext, \cvroles, \subhead.
+% =====================================================================
+\documentclass[10pt]{article}
+
+% ---------- Page & fonts ----------
+\usepackage[letterpaper,top=0.62in,bottom=0.7in,left=0.68in,right=0.68in,
+            headheight=12pt,headsep=10pt,footskip=24pt]{geometry}
+\usepackage{fontspec}
+% ---------- Fonts: Inter (bundled in the tool's fonts/ folder, SIL Open Font License) ----------
+% scripts/build.sh passes the folder in; otherwise it is searched for from base/, templates/<id>/, applications/<folder>/,
+% local/..., or examples/<ws>/... folders, else a system-installed Inter is used. On Overleaf: upload the fonts/ folder too and choose the XeLaTeX compiler.
+\def\interpath{}
+\ifdefined\resumefontdir \edef\interpath{\resumefontdir}\else   % set by scripts/build.sh
+\IfFileExists{./fonts/Inter-Regular.otf}{\def\interpath{./fonts/}}{%
+  \IfFileExists{../fonts/Inter-Regular.otf}{\def\interpath{../fonts/}}{%
+    \IfFileExists{../../fonts/Inter-Regular.otf}{\def\interpath{../../fonts/}}{%
+      \IfFileExists{../../../fonts/Inter-Regular.otf}{\def\interpath{../../../fonts/}}{%
+        \IfFileExists{../../../../fonts/Inter-Regular.otf}{\def\interpath{../../../../fonts/}}{}}}}}
+\fi
+\ifx\interpath\empty
+  \setmainfont{Inter}[
+    UprightFont    = Inter Regular ,
+    ItalicFont     = Inter Italic ,
+    BoldFont       = Inter SemiBold ,
+    BoldItalicFont = Inter SemiBold Italic ,
+    FontFace       = {l}{n}{Inter Light} ,
+    FontFace       = {m}{n}{Inter Medium} ,
+    FontFace       = {eb}{n}{Inter Bold}
+  ]
+\else
+  \setmainfont{Inter}[
+    Path           = \interpath ,
+    Extension      = .otf ,
+    UprightFont    = *-Regular ,
+    ItalicFont     = *-Italic ,
+    BoldFont       = *-SemiBold ,
+    BoldItalicFont = *-SemiBoldItalic ,
+    FontFace       = {l}{n}{*-Light} ,
+    FontFace       = {m}{n}{*-Medium} ,
+    FontFace       = {eb}{n}{*-Bold}
+  ]
+\fi
+\newcommand{\light}{\fontseries{l}\selectfont}
+\newcommand{\medium}{\fontseries{m}\selectfont}
+\newcommand{\heavy}{\fontseries{eb}\selectfont}
+
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{eso-pic}
+\usepackage{ragged2e}
+\usepackage{amssymb}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{array}
+\usepackage{tabularx}
+% ---------- Your settings ----------
+\newcommand{\cvname}{Your Name}                 % shown in the page header from page 2 on
+\newcommand{\cvfootleft}{City, State}            % bottom-left of every page (e.g. location, clearance, or leave empty)
+\hypersetup{pdftitle={Your Name - Curriculum Vitae},pdfauthor={Your Name},pdfsubject={CV}}
+
+% ---------- Palette (same as the sidebar resume) ----------
+\definecolor{ink}{HTML}{1E2630}
+\definecolor{navy}{HTML}{14324F}
+\definecolor{accent}{HTML}{1C7C8C}
+\definecolor{muted}{HTML}{5C6773}
+\definecolor{sidebar}{HTML}{EEF2F5}
+
+\color{ink}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\fontsize{9}{11.6}\selectfont
+\RaggedRight
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+
+% ---------- Top accent strip on every page ----------
+\AddToShipoutPictureBG{%
+  \AtPageUpperLeft{%
+    \raisebox{-4pt}{\color{accent}\rule{0.3\paperwidth}{4pt}}%
+    \raisebox{-4pt}{\color{navy}\rule{0.7\paperwidth}{4pt}}}}
+
+% ---------- Header / footer ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[L]{\ifnum\value{page}>1{\fontsize{8}{10}\selectfont\heavy\color{navy}\cvname}%
+  \enspace{\fontsize{8}{10}\selectfont\color{muted}Curriculum Vitae}\fi}
+\fancyfoot[R]{\fontsize{7.6}{10}\selectfont\color{muted}Page \thepage\ of \pageref{LastPage}}
+\fancyfoot[L]{\fontsize{7.6}{10}\selectfont\color{muted}\cvfootleft}
+
+% ---------- Layout: left date column ----------
+\newlength{\datew} \setlength{\datew}{1.02in}
+\newlength{\bodyw} \setlength{\bodyw}{\dimexpr\textwidth-\datew\relax}
+
+% Section heading (label then rule on one line)
+\newcommand{\cvsection}[1]{%
+  \par\vspace{13pt}\penalty-300
+  \noindent{\fontsize{9.4}{11}\selectfont\heavy\color{navy}\addfontfeatures{LetterSpace=12}\MakeUppercase{#1}}%
+  \hspace{7pt}{\color{accent}\leaders\hrule height 3pt depth -2.2pt\hfill}\par\nobreak
+  \vspace{2pt}\nobreak}
+
+% \cventry{dates}{title}{right-aligned tag}{subtitle}
+\newcommand{\cventry}[4]{%
+  \par\vspace{6pt}\penalty-100
+  \noindent\parbox[t]{\datew}{\leavevmode\fontsize{8.2}{11.4}\selectfont\color{muted}#1}%
+  \parbox[t]{\bodyw}{\leavevmode
+    {\fontsize{9.8}{11.8}\selectfont\bfseries\color{navy}#2}\hfill{\fontsize{8}{11.8}\selectfont\color{accent}\medium #3}\par
+    \ifx&#4&\else{\fontsize{8.4}{10.8}\selectfont\itshape\color{muted}#4}\par\fi}\par\nobreak
+  \vspace{2pt}\nobreak}
+
+% Context paragraph inside an entry
+\newcommand{\cvcontext}[1]{%
+  \par\noindent\hspace*{\datew}\parbox[t]{\bodyw}{\fontsize{8.7}{11.2}\selectfont\light\RaggedRight #1}\par\vspace{3pt}}
+
+% Roles line inside an entry
+\newcommand{\cvroles}[1]{%
+  \par\noindent\hspace*{\datew}\parbox[t]{\bodyw}{\fontsize{8.4}{11}\selectfont
+    {\heavy\color{accent}\addfontfeatures{LetterSpace=8}ROLES}\enspace #1}\par\vspace{2pt}}
+
+% Sub-group label inside an entry
+\newcommand{\subhead}[1]{%
+  \par\vspace{4pt}\noindent\hspace*{\datew}{\fontsize{7.8}{10}\selectfont\heavy\color{accent}\addfontfeatures{LetterSpace=8}\MakeUppercase{#1}}\par\nobreak\vspace{1pt}\nobreak}
+
+\setlist[itemize]{leftmargin=\dimexpr\datew+10pt\relax,labelsep=5pt,itemsep=1.8pt,topsep=1pt,parsep=0pt,
+  label={\color{accent}\raisebox{0.15ex}{\scriptsize$\blacktriangleright$}}}
+\newenvironment{bullets}{\fontsize{8.9}{11.3}\selectfont\raggedright\hyphenpenalty=10000\exhyphenpenalty=10000\begin{itemize}}{\end{itemize}}
+\newcommand{\metric}[1]{{\bfseries #1}}
+\newcommand{\tbd}[1]{\textcolor{muted}{[#1]}}
+
+% Skills stack row: \stackrow{mix}{Layer}{skills}
+\newlength{\stacklab}\setlength{\stacklab}{1.78in}
+\newcommand{\stackrow}[3]{%
+  \noindent\hspace*{\datew}%
+  \colorbox{sidebar}{\parbox[t]{\dimexpr\bodyw-2\fboxsep\relax}{%
+    \vspace{0.5pt}%
+    \parbox[t]{\stacklab}{\raggedright\leftskip=7.6pt\leavevmode\fontsize{8.6}{11}\selectfont\bfseries\color{navy}%
+      \llap{\textcolor{accent!#1!navy}{\rule[-1.5pt]{2.6pt}{9.5pt}}\hspace{5pt}}#2}%
+    \parbox[t]{\dimexpr\bodyw-2\fboxsep-\stacklab\relax}{\fontsize{8.5}{11}\selectfont\RaggedRight #3}\vspace{2.5pt}}}\par
+  \vspace{1.6pt}}
+
+% =====================================================================
+\begin{document}
+\thispagestyle{fancy}
+
+% ---------- Title block ----------
+\noindent
+\begin{minipage}[t]{0.66\textwidth}
+  {\fontsize{26}{28}\selectfont\heavy\color{navy}Your Name}\par
+  \vspace{5pt}
+  {\fontsize{10}{12}\selectfont\medium\color{accent}Your Professional Title}%
+  {\fontsize{10}{12}\selectfont\color{muted}\enspace$\cdot$\enspace Specialty \& Focus Area}\par
+  \vspace{2pt}
+  {\fontsize{8.4}{11}\selectfont\addfontfeatures{LetterSpace=10}\color{muted}CURRICULUM VITAE}\par
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.32\textwidth}
+  \raggedleft\fontsize{8.6}{11.4}\selectfont
+  City, State\\
+  +1-555-555-0100\\
+  \href{mailto:you@example.com}{you@example.com}\\
+  \href{https://www.linkedin.com/in/your-handle}{linkedin.com/in/your-handle}
+\end{minipage}\par
+
+% ---------- Profile ----------
+\cvsection{Profile}
+% src: identity.summary.cv | verbatim
+\noindent\hspace*{\datew}\parbox[t]{\bodyw}{\fontsize{9.3}{12.6}\selectfont\light\RaggedRight
+  A fuller version of your resume summary: who you are, the problems you solve, your methods, and where you are headed.
+  A CV is exhaustive, so this paragraph can run four to six sentences.}\par
+
+% ---------- Positions ----------
+\cvsection{Positions}
+\noindent\parbox[t]{\datew}{\fontsize{8.2}{11.4}\selectfont\color{muted}2016 -- Present}%
+\parbox[t]{\bodyw}{{\fontsize{10.2}{12}\selectfont\heavy\color{navy}Employer Name}\hfill
+  {\fontsize{8.4}{12}\selectfont\color{muted}City, State}}\par
+\vspace{3pt}
+\noindent\hspace*{\datew}\parbox[t]{\bodyw}{\fontsize{8.8}{12}\selectfont
+  \makebox[1.9in][l]{\medium Senior Title}\textcolor{muted}{Jan 2023 -- Present}\\
+  \makebox[1.9in][l]{\medium Title}\textcolor{muted}{Jun 2019 -- Jan 2023}\\
+  \makebox[1.9in][l]{\medium Junior Title}\textcolor{muted}{Aug 2016 -- Jun 2019}}\par
+
+% ---------- Experience ----------
+\cvsection{Experience}
+
+\cventry{2023 -- Present}{Role or Program Title}{Senior Title}
+        {Team, product, or location}
+\cvcontext{One or two sentences of context: what the team, product, or program is, who it serves, and its scale.}
+\cvroles{Your hats here $\cdot$ e.g. team lead $\cdot$ analyst $\cdot$ project owner}
+
+\subhead{First Area of Work}
+\begin{bullets}
+  % src: example.fact-one | verbatim
+  \item Full, approved wording of an accomplishment, with its \metric{key metric}. The CV keeps every accomplishment.
+  % src: example.fact-two | verbatim
+  \item Group related bullets under a subhead so long entries stay readable.
+\end{bullets}
+
+\subhead{Second Area of Work}
+\begin{bullets}
+  % src: example.fact-three | verbatim
+  \item Another accomplishment, worded as approved in your profile.
+\end{bullets}
+
+\cventry{2019 -- 2023}{Earlier Role Title}{Title}
+        {Team, product, or location}
+\begin{bullets}
+  % src: example.fact-four | verbatim
+  \item Accomplishments from the earlier role.
+  % src: example.fact-five | verbatim
+  \item Add as many as the profile holds; a CV is not limited to one page.
+\end{bullets}
+
+% ---------- Education ----------
+\cvsection{Education}
+\cventry{Year}{Degree, Major, Honors}{}{University, City, State}
+
+% ---------- Skills (same stack idea as the sidebar resume) ----------
+\cvsection{Skills}
+\noindent\hspace*{\datew}\parbox[t]{\bodyw}{\fontsize{8.3}{10.6}\selectfont\color{muted}
+  Organized as a stack, from broad to foundational.}\par
+\vspace{4pt}
+\stackrow{100}{Strategy \& Leadership}{Planning, stakeholder alignment, mentoring}
+\stackrow{75}{Domain Expertise}{Your field's core knowledge areas}
+\stackrow{50}{Methods}{Analysis, process design, experimentation}
+\stackrow{25}{Tools \& Platforms}{Software, systems, and equipment you use daily}
+\stackrow{8}{Foundations}{Degrees, certifications, core training}
+
+% ---------- Publications ----------
+\cvsection{Publications \& Presentations}
+\begin{bullets}
+  % src: identity.publications | verbatim
+  \item Author, A., and Coauthor, B., ``Title of the Paper,'' in \textit{Venue}, Year.
+\end{bullets}
+
+% ---------- Awards ----------
+\cvsection{Awards}
+\begin{bullets}
+  % src: identity.awards | verbatim
+  \item \metric{Award name}, what it was for, Year.
+\end{bullets}
+
+% ---------- Certifications ----------
+\cvsection{Certifications}
+\cventry{Year}{Certification Name}{}{Issuer}
+
+% ---------- Community ----------
+\cvsection{Community}
+\cventry{Year}{Volunteer Role or Project}{Organization}{}
+\begin{bullets}
+  % src: example.fact-six | verbatim
+  \item What you did and why it mattered.
+\end{bullets}
+
+\end{document}

@@ -1,0 +1,19 @@
+# LaTeX build byproducts (PDFs are committed on purpose: they are the products)
+# ...except test builds of the templates themselves (each template ships a preview.png instead)
+templates/**/*.pdf
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+__pycache__/
+.DS_Store
+
+# Private workspace: never tracked. Mirrors the workspace layout (also inside any --home workspace):
+#   local/profile/        private profile (merged over profile/)
+#   local/applications/   private applications
+#   local/base/           private base products (used instead of base/)
+#   local/templates/      private templates
+local/

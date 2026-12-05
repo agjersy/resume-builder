@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Runs the resume builder (the git submodule in __TOOL__/) on this workspace: your profile/, base/, applications/.
+# Same commands as the builder's own scripts/resume. Created by `scripts/resume workspace init`;
+# `scripts/resume workspace sync` refreshes it.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+if [ ! -x "$here/__TOOL__/scripts/resume" ]; then
+  echo "fetching the resume builder into __TOOL__/ (git submodule)..." >&2
+  git -C "$here" submodule update --init -- "__TOOL__" >&2
+fi
+RESUME_HOME="$here" exec "$here/__TOOL__/scripts/resume" "$@"

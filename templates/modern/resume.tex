@@ -1,0 +1,149 @@
+% =====================================================================
+%  Resume template: MODERN (one page, full-width color header band, left date gutter, skill tags)
+%  Compile with XeLaTeX:  xelatex resume.tex   (or: scripts/resume build <folder>)
+%  Customize: palette and dimensions just below; \entry, \tag and \header are the building blocks.
+%  Every claim gets a `% src:` comment (see docs/WORKFLOW.md).
+% =====================================================================
+\documentclass[10pt]{article}
+\usepackage[letterpaper,top=0in,bottom=0.45in,left=0.6in,right=0.6in]{geometry}
+\usepackage{fontspec}
+% ---------- Fonts: Inter (bundled in the tool's fonts/ folder, SIL Open Font License) ----------
+% scripts/build.sh passes the folder in; otherwise it is searched for from base/, templates/<id>/, applications/<folder>/,
+% local/..., or examples/<ws>/... folders, else a system-installed Inter is used. On Overleaf: upload the fonts/ folder too and choose the XeLaTeX compiler.
+\def\interpath{}
+\ifdefined\resumefontdir \edef\interpath{\resumefontdir}\else   % set by scripts/build.sh
+\IfFileExists{./fonts/Inter-Regular.otf}{\def\interpath{./fonts/}}{%
+  \IfFileExists{../fonts/Inter-Regular.otf}{\def\interpath{../fonts/}}{%
+    \IfFileExists{../../fonts/Inter-Regular.otf}{\def\interpath{../../fonts/}}{%
+      \IfFileExists{../../../fonts/Inter-Regular.otf}{\def\interpath{../../../fonts/}}{%
+        \IfFileExists{../../../../fonts/Inter-Regular.otf}{\def\interpath{../../../../fonts/}}{}}}}}
+\fi
+\ifx\interpath\empty
+  \setmainfont{Inter}[
+    UprightFont    = Inter Regular ,
+    ItalicFont     = Inter Italic ,
+    BoldFont       = Inter SemiBold ,
+    BoldItalicFont = Inter SemiBold Italic ,
+    FontFace       = {l}{n}{Inter Light} ,
+    FontFace       = {m}{n}{Inter Medium} ,
+    FontFace       = {eb}{n}{Inter Bold}
+  ]
+\else
+  \setmainfont{Inter}[
+    Path           = \interpath ,
+    Extension      = .otf ,
+    UprightFont    = *-Regular ,
+    ItalicFont     = *-Italic ,
+    BoldFont       = *-SemiBold ,
+    BoldItalicFont = *-SemiBoldItalic ,
+    FontFace       = {l}{n}{*-Light} ,
+    FontFace       = {m}{n}{*-Medium} ,
+    FontFace       = {eb}{n}{*-Bold}
+  ]
+\fi
+\newcommand{\light}{\fontseries{l}\selectfont}
+\newcommand{\medium}{\fontseries{m}\selectfont}
+\newcommand{\heavy}{\fontseries{eb}\selectfont}
+
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{ragged2e}
+\usepackage{amssymb}
+
+% ---------- Palette ----------
+\definecolor{ink}{HTML}{1D2433}      % body text
+\definecolor{band}{HTML}{233452}     % header band
+\definecolor{accent}{HTML}{C2603C}   % rules, metrics, tags
+\definecolor{muted}{HTML}{646C79}    % dates, secondary text
+\definecolor{tagbg}{HTML}{F3E6E0}    % skill tag fill
+
+\hypersetup{pdftitle={Your Name - Resume},pdfauthor={Your Name},pdfsubject={Resume}}
+\color{ink}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+% ---------- Layout ----------
+\newlength{\gutter} \setlength{\gutter}{1.0in}     % left date column
+\newlength{\bandh}  \setlength{\bandh}{1.32in}     % header band height
+\newlength{\mainw}  \setlength{\mainw}{\dimexpr\textwidth-\gutter\relax}
+
+% \header{Name}{Title}{contact line}
+\newcommand{\header}[3]{%
+  \noindent\begin{tikzpicture}[remember picture,overlay]
+    \fill[band] (current page.north west) rectangle ([yshift=-\bandh]current page.north east);
+    \fill[accent] ([yshift=-\bandh]current page.north west) rectangle ([yshift=-\bandh-3pt]current page.north east);
+  \end{tikzpicture}%
+  \par\vspace*{0.42in}%
+  {\color{white}{\fontsize{25}{28}\selectfont\heavy #1}\par\vspace{4pt}
+   {\fontsize{10.6}{13}\selectfont\medium #2}\par\vspace{5pt}
+   {\fontsize{8.6}{11}\selectfont #3}\par}%
+  \vspace{0.36in}}
+% \section{Title}
+\renewcommand{\section}[1]{%
+  \par\vspace{9pt}\noindent\makebox[\gutter][l]{\fontsize{8.4}{11}\selectfont\heavy\color{accent}\addfontfeatures{LetterSpace=10}\MakeUppercase{#1}}%
+  {\color{accent!35}\leaders\hrule height 3.4pt depth -2.8pt\hfill}\par\vspace{3pt}}
+% \entry{dates}{Title}{Organization, location}
+\newcommand{\entry}[3]{%
+  \par\vspace{4pt}\noindent\parbox[t]{\gutter}{\leavevmode\fontsize{8.2}{11.6}\selectfont\color{muted}#1}%
+  \parbox[t]{\mainw}{\leavevmode{\fontsize{9.8}{11.6}\selectfont\bfseries #2}\ifx&#3&\else
+    {\fontsize{9.2}{11.6}\selectfont\color{muted}\enspace$\cdot$\enspace #3}\fi}\par\vspace{1pt}}
+\setlist[itemize]{leftmargin=\dimexpr\gutter+11pt\relax,labelsep=5pt,itemsep=1.4pt,topsep=1pt,parsep=0pt,
+  label={\color{accent}\raisebox{0.2ex}{\scriptsize$\blacksquare$}}}
+\newenvironment{bullets}{\fontsize{9.1}{11.5}\selectfont\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000\begin{itemize}}{\end{itemize}}
+\newcommand{\metric}[1]{{\bfseries\color{accent!70!ink}#1}}
+\newcommand{\tag}[1]{{\setlength{\fboxsep}{2.2pt}\colorbox{tagbg}{\fontsize{8.4}{10}\selectfont\strut #1}}\hspace{3pt}\allowbreak}
+% \tagrow{Label}{\tag{..}\tag{..}}
+\newcommand{\tagrow}[2]{\par\noindent\parbox[t]{\gutter}{\leavevmode\fontsize{8.2}{11.6}\selectfont\color{muted}#1}%
+  \parbox[t]{\mainw}{\raggedright\leavevmode#2}\par\vspace{4pt}}
+
+% =====================================================================
+\begin{document}
+
+\header{Your Name}{Your Professional Title\enspace$\cdot$\enspace Specialty \& Focus Area}
+  {City, State\enspace$\cdot$\enspace +1-555-555-0100\enspace$\cdot$\enspace
+   \href{mailto:you@example.com}{you@example.com}\enspace$\cdot$\enspace
+   \href{https://www.linkedin.com/in/your-handle}{linkedin.com/in/your-handle}}
+
+% src: identity.summary.resume | verbatim
+{\fontsize{9.6}{12.8}\selectfont\light\RaggedRight
+Two to four sentences: who you are professionally, the kind of problems you solve, your strongest evidence, and what
+you bring next. Tailor this paragraph to every application.\par}
+
+\section{Experience}
+\entry{2023 -- Present}{Senior Title}{Most Recent Employer, City, State}
+\begin{bullets}
+  % src: example.fact-one | verbatim
+  \item Action verb + what you did + scope; end with a result and a \metric{number that matters}.
+  % src: example.fact-two | verbatim
+  \item Lead with the accomplishment the target role cares about most.
+  % src: example.fact-three | merged
+  \item Merge related facts when space is tight, and mark the src mode as `merged'.
+\end{bullets}
+\entry{2020 -- 2023}{Earlier Title}{Most Recent Employer}
+\begin{bullets}
+  % src: example.fact-four | verbatim
+  \item A promotion at the same employer gets its own entry.
+\end{bullets}
+\entry{2016 -- 2020}{Role Title}{Previous Employer, City, State}
+\begin{bullets}
+  % src: example.fact-five | verbatim
+  \item Two or three bullets for older roles; keep the ones that support this application's theme.
+  % src: example.fact-six | verbatim
+  \item Cut anything the target role won't care about.
+\end{bullets}
+
+\section{Skills}
+% src: skills.example | adapted
+\tagrow{Core}{\tag{Skill one}\tag{Skill two}\tag{Skill three}\tag{Skill four}}
+% src: skills.example | adapted
+\tagrow{Tools}{\tag{Tool one}\tag{Tool two}\tag{Tool three}}
+
+\section{Education}
+\entry{Year}{Degree, Major}{University}
+\entry{Year}{Certification Name}{Issuer}
+
+\end{document}

@@ -1,0 +1,225 @@
+% =====================================================================
+%  Resume template: SIDEBAR (one page, tinted left sidebar with a layered "skills stack" graphic)
+%  Compile with XeLaTeX:  xelatex resume.tex   (or: scripts/resume build <folder>)
+%  Customize: palette and layout dimensions just below; the stack graphic is \stacklayer; delete any
+%  sidebar section you don't need. Every claim gets a `% src:` comment (see docs/WORKFLOW.md).
+% =====================================================================
+\documentclass[10pt]{article}
+
+% ---------- Page & fonts ----------
+\usepackage[letterpaper,margin=0pt]{geometry}
+\usepackage{fontspec}
+% ---------- Fonts: Inter (bundled in the tool's fonts/ folder, SIL Open Font License) ----------
+% scripts/build.sh passes the folder in; otherwise it is searched for from base/, templates/<id>/, applications/<folder>/,
+% local/..., or examples/<ws>/... folders, else a system-installed Inter is used. On Overleaf: upload the fonts/ folder too and choose the XeLaTeX compiler.
+\def\interpath{}
+\ifdefined\resumefontdir \edef\interpath{\resumefontdir}\else   % set by scripts/build.sh
+\IfFileExists{./fonts/Inter-Regular.otf}{\def\interpath{./fonts/}}{%
+  \IfFileExists{../fonts/Inter-Regular.otf}{\def\interpath{../fonts/}}{%
+    \IfFileExists{../../fonts/Inter-Regular.otf}{\def\interpath{../../fonts/}}{%
+      \IfFileExists{../../../fonts/Inter-Regular.otf}{\def\interpath{../../../fonts/}}{%
+        \IfFileExists{../../../../fonts/Inter-Regular.otf}{\def\interpath{../../../../fonts/}}{}}}}}
+\fi
+\ifx\interpath\empty
+  \setmainfont{Inter}[
+    UprightFont    = Inter Regular ,
+    ItalicFont     = Inter Italic ,
+    BoldFont       = Inter SemiBold ,
+    BoldItalicFont = Inter SemiBold Italic ,
+    FontFace       = {l}{n}{Inter Light} ,
+    FontFace       = {m}{n}{Inter Medium} ,
+    FontFace       = {eb}{n}{Inter Bold}
+  ]
+\else
+  \setmainfont{Inter}[
+    Path           = \interpath ,
+    Extension      = .otf ,
+    UprightFont    = *-Regular ,
+    ItalicFont     = *-Italic ,
+    BoldFont       = *-SemiBold ,
+    BoldItalicFont = *-SemiBoldItalic ,
+    FontFace       = {l}{n}{*-Light} ,
+    FontFace       = {m}{n}{*-Medium} ,
+    FontFace       = {eb}{n}{*-Bold}
+  ]
+\fi
+\newcommand{\light}{\fontseries{l}\selectfont}
+\newcommand{\medium}{\fontseries{m}\selectfont}
+\newcommand{\heavy}{\fontseries{eb}\selectfont}
+
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{eso-pic}
+\usepackage{ragged2e}
+
+% ---------- Palette ----------
+\definecolor{ink}{HTML}{1E2630}       % body text
+\definecolor{navy}{HTML}{14324F}      % headings / name
+\definecolor{accent}{HTML}{1C7C8C}    % teal accent
+\definecolor{muted}{HTML}{5C6773}     % dates, secondary
+\definecolor{sidebar}{HTML}{EEF2F5}   % sidebar tint
+
+\color{ink}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+% ---------- Layout dimensions ----------
+\newlength{\sidew}   \setlength{\sidew}{2.42in}
+\newlength{\sidepad} \setlength{\sidepad}{0.36in}
+\newlength{\mainpad} \setlength{\mainpad}{0.38in}
+\newlength{\topm}    \setlength{\topm}{0.36in}
+
+% ---------- Sidebar helpers ----------
+\newcommand{\sidesection}[1]{%
+  \vspace{8pt}%
+  {\fontsize{8.2}{10}\selectfont\heavy\color{navy}\addfontfeatures{LetterSpace=12}\MakeUppercase{#1}}%
+  \hspace{5pt}{\color{accent}\leaders\hrule height 2.6pt depth -1.8pt\hfill}\par
+  \vspace{4pt}}
+\newcommand{\sideitem}[2]{% label, detail
+  {\fontsize{8.6}{10.6}\selectfont\bfseries #1}\par
+  \ifx&#2&\else{\fontsize{7.9}{9.8}\selectfont\color{muted}#2}\par\fi
+  \vspace{2.6pt}}
+\newcommand{\sidetext}[1]{{\fontsize{8.3}{10.4}\selectfont #1}\par\vspace{2pt}}
+
+% ---------- Main-column helpers ----------
+\newcommand{\mainsection}[1]{%
+  \vspace{9pt}%
+  {\fontsize{9.2}{11}\selectfont\heavy\color{navy}\addfontfeatures{LetterSpace=12}\MakeUppercase{#1}}%
+  \hspace{6pt}{\color{accent}\leaders\hrule height 2.8pt depth -2pt\hfill}\par
+  \vspace{4pt}}
+% \program{Title}{Dates}{Subtitle / location}
+\newcommand{\program}[3]{%
+  \vspace{5pt}%
+  {\fontsize{9.4}{11.4}\selectfont\bfseries\color{navy}#1}\hfill{\fontsize{8.2}{11}\selectfont\color{muted}#2}\par
+  {\fontsize{8.3}{10.4}\selectfont\itshape\color{muted}#3}\par
+  \vspace{1.5pt}}
+
+\setlist[itemize]{leftmargin=10pt,labelsep=5pt,itemsep=1.6pt,topsep=1pt,parsep=0pt,
+  label={\color{accent}\raisebox{0.15ex}{\scriptsize$\blacktriangleright$}}}
+\usepackage{amssymb}
+\newenvironment{bullets}{\fontsize{8.9}{11.3}\selectfont\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000\begin{itemize}}{\end{itemize}}
+\newcommand{\metric}[1]{{\bfseries #1}}
+
+\usetikzlibrary{positioning,calc}
+\hypersetup{pdftitle={Jordan Avery - Resume (fictional demo)},pdfauthor={Jordan Avery},pdfsubject={Resume}}
+
+% ---------- Skills stack graphic: layers from broad (top) to foundational (bottom) ----------
+% \stacklayer{name}{previous-name or empty}{mix % of accent}{Title}{details}
+\newlength{\stackw}
+\newcommand{\stacklayer}[5]{%
+  \node[draw=navy!18, fill=white, line width=0.4pt, rounded corners=1.6pt,
+        minimum width=\stackw, text width=\dimexpr\stackw-9pt\relax, inner xsep=4.5pt, inner ysep=2.6pt,
+        align=flush left, anchor=north west, execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}]
+        (#1) at ($(#2.south west)+(0,-2.2pt)$)
+        {{\fontsize{7.7}{9}\selectfont\bfseries\color{navy}#4}\\[-0.5pt]
+         {\fontsize{6.9}{8.3}\selectfont\color{muted}#5}};
+  \fill[accent!#3!navy] (#1.north west) ++(0,-1.6pt) rectangle ($(#1.south west)+(1.6pt,1.6pt)$);
+}
+
+% =====================================================================
+\begin{document}
+
+% ---------- Sidebar background + accent strip ----------
+\AddToShipoutPictureBG*{%
+  \AtPageLowerLeft{%
+    \color{sidebar}\rule{\sidew}{\paperheight}}%
+  \AtPageUpperLeft{%
+    \raisebox{-4pt}{\color{accent}\rule{\sidew}{4pt}}%
+    \raisebox{-4pt}{\color{navy}\rule{\dimexpr\paperwidth-\sidew\relax}{4pt}}}}%
+\noindent
+\vspace*{\topm}%
+\hspace*{\sidepad}%
+% =====================================================================
+%  SIDEBAR
+% =====================================================================
+\begin{minipage}[t]{\dimexpr\sidew-2\sidepad\relax}
+  \raggedright
+  {\fontsize{22}{24}\selectfont\heavy\color{navy}Jordan\\Avery}\par
+  \vspace{5pt}
+  {\fontsize{8.6}{11}\selectfont\medium\color{accent}Operations \& Program Manager\\[1pt]
+   \fontsize{7.9}{10}\selectfont\color{muted}Process Improvement $\cdot$ Cross-Functional Delivery}\par
+
+  \sidesection{Contact}
+  \sidetext{Columbus, OH}
+  \sidetext{+1-555-555-0142}
+  \sidetext{\href{mailto:jordan.avery@example.com}{jordan.avery@example.com}}
+  \sidetext{linkedin.com/in/jordan-avery-example}
+
+  \sidesection{Skills Stack}
+  \setlength{\stackw}{\dimexpr\linewidth-13pt\relax}%
+  \begin{tikzpicture}[x=1pt,y=1pt]
+    \coordinate (top) at (13pt,0);
+    \node[inner sep=0, minimum width=\stackw, anchor=north west] (t0) at ($(top)+(0,2.2pt)$) {};
+    \stacklayer{L4}{t0}{100}{Leadership}{Team leadership $\cdot$ change management $\cdot$ coaching}
+    \stacklayer{L3}{L4}{66}{Operations}{Logistics $\cdot$ inventory $\cdot$ safety}
+    \stacklayer{L2}{L3}{33}{Methods}{Lean $\cdot$ Six Sigma $\cdot$ program management}
+    \stacklayer{L1}{L2}{8}{Tools}{WMS $\cdot$ SQL $\cdot$ spreadsheets}
+    \fill[navy, rounded corners=1.6pt] ($(L4.north west)+(-12.5pt,0)$) rectangle ($(L1.south west)+(-2.5pt,0)$);
+    \node[rotate=90, text=white, inner sep=0] at ($($(L4.north west)!0.5!(L1.south west)$)+(-7.5pt,0)$)
+      {\fontsize{6.6}{8}\selectfont\heavy\addfontfeatures{LetterSpace=10}MEASURED};
+  \end{tikzpicture}\par
+  \vspace{3pt}
+  {\fontsize{7.0}{8.8}\selectfont\color{muted}Every layer measured: each change ships with a before-and-after number.}\par
+
+  \sidesection{Education}
+  \sideitem{B.S. Business Administration}{Lakeview State University, 2015}
+  \sideitem{PMP}{Project Management Institute, 2020}
+  \sideitem{Lean Six Sigma Green Belt}{2019}
+
+\end{minipage}%
+\hspace{\dimexpr\sidepad+\mainpad\relax}%
+% =====================================================================
+%  MAIN COLUMN
+% =====================================================================
+\begin{minipage}[t]{\dimexpr\paperwidth-\sidew-2\mainpad\relax}
+  \vspace{2pt}
+  % src: identity.summary.resume | verbatim
+  {\fontsize{9.4}{12.8}\selectfont\light\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000
+  Operations and program manager with ten years in logistics and retail operations: runs multi-site programs end to
+  end, turns messy processes into measured, repeatable ones, and leads teams through change. Known for clear
+  communication with frontline staff and executives alike.\par}
+
+  \mainsection{Experience}
+  {\fontsize{10.4}{12.4}\selectfont\heavy\color{navy}Brightwater Logistics}\hfill
+  {\fontsize{8.2}{12}\selectfont\color{muted}2018 -- Present}\par
+  \program{Operations Manager}{2018 -- Present}
+          {Columbus, OH \quad Regional third-party logistics provider, four distribution centers}
+  \begin{bullets}
+    % src: bw.wms-rollout | verbatim
+    \item Led a warehouse management system rollout across \metric{4 distribution centers}, on schedule and \metric{8\% under budget}.
+    % src: bw.pick-accuracy | verbatim
+    \item Redesigned the pick-and-pack process with lean methods, raising order accuracy from \metric{97.1\% to 99.4\%}.
+    % src: bw.vendor-savings | verbatim
+    \item Renegotiated carrier and packaging contracts, saving \metric{\$310K per year}.
+    % src: bw.safety | verbatim
+    \item Drove a safety program that reduced recordable incidents by \metric{35\%} over two years.
+    % src: bw.team-lead, bw.dashboard | merged
+    \item Manage \metric{3 supervisors and 40 associates} on two shifts; built a weekly operations dashboard in spreadsheets
+          and SQL that replaced six manual reports.
+  \end{bullets}
+
+  {\fontsize{10.4}{12.4}\selectfont\heavy\color{navy}Northfield Retail Group}\hfill
+  {\fontsize{8.2}{12}\selectfont\color{muted}2015 -- 2018}\par
+  \program{Store Operations Coordinator}{2015 -- 2018}
+          {Dayton, OH}
+  \begin{bullets}
+    % src: nr.inventory | verbatim
+    \item Introduced cycle counting at \metric{12 stores}, cutting inventory shrink by \metric{18\%}.
+    % src: nr.scheduling | verbatim
+    \item Rebuilt staff scheduling templates to match foot-traffic data, reducing overtime by \metric{22\%}.
+  \end{bullets}
+
+  \mainsection{Recognition \& Speaking}
+  \begin{bullets}
+    % src: identity.awards.ops-excellence | adapted
+    \item \metric{Brightwater Operations Excellence Award} (2023).
+    % src: identity.publications.talk-2024 | adapted
+    \item \metric{Midwest Supply Chain Forum} (2024): ``Small Data, Big Savings: Spreadsheet Analytics for Warehouse Teams.''
+  \end{bullets}
+\end{minipage}
+
+\end{document}

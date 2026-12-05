@@ -1,0 +1,13 @@
+# LaTeX build byproducts (PDFs are committed on purpose: they are the products)
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+__pycache__/
+.DS_Store
+
+# Private workspace: never tracked (local/profile/, local/applications/, local/base/, local/templates/)
+local/

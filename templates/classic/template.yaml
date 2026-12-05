@@ -1,0 +1,10 @@
+name: Classic
+description: >-
+  Single-column, one-page resume with a centered header, ruled section headings, and plain bullet lists. No graphics or
+  columns, so applicant tracking systems parse it cleanly.
+pages: resume 1
+best_for: any field; large employers and online application portals that parse resumes automatically
+ats_friendly: yes
+customize:
+  - Change the two colors (accent, muted) at the top to restyle the page.
+  - Sections are \section blocks and roles are \role{Title}{Organization}{Location}{Dates}; reorder by cut-and-paste.
