@@ -2,6 +2,7 @@
 """resume: command-line front end for the resume builder (no AI required).
 
   scripts/resume new "Company" "Role" [--template ID] [--jd FILE] [--cv] [--local] [--dir NAME] [--no-copy]
+  scripts/resume new --lead LEAD [...]  start from a job-scout lead (posting, company, role, and URL filled in)
   scripts/resume init APP [--company C] [--role R] [--cv] [--template ID]   fill in a hand-made folder
   scripts/resume status [APP]          what exists, what's missing, and the next step
   scripts/resume check  [APP | base | DIR]   provenance check (writes provenance.md); default: base
@@ -12,7 +13,7 @@
   scripts/resume templates             list the templates you can start from
   scripts/resume template copy ID NEW [--local]   copy a template to templates/NEW to customize it
   scripts/resume base init [--template ID] [--force]   create base/ (your base resume, CV, bio) from a template
-  scripts/resume workspace init [DIR]  set up a private data repo that holds this builder as a git submodule
+  scripts/resume workspace init [DIR] [--with job-scout]  set up a private data repo that holds this builder as a submodule
   scripts/resume workspace sync        after updating the submodule: refresh the wrapper and the copied skills
 
 Global: --home DIR (or RESUME_HOME=DIR) works on another workspace, e.g. `--home examples/demo`. Otherwise the workspace is
@@ -43,6 +44,7 @@ if "--home" in sys.argv:
     del sys.argv[i:i + 2]
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import yaml  # noqa: E402
 from resume_lib import (BASE_DIRS, HOME, LOCAL, PRODUCT_FILES, TOOL, App, base_product,  # noqa: E402
                         find_apps, get_template, list_templates, load_profile, rel, resolve_app, template)
 
@@ -62,7 +64,52 @@ def git(*args) -> subprocess.CompletedProcess:
 
 
 # ----------------------------------------------------------------------------- new
+# ----------------------------------------------------------------------------- job-scout leads
+LEAD_ROOTS = [LOCAL / "jobs" / "leads", HOME / "jobs" / "leads"]     # job-scout's private and tracked lead folders
+
+
+def _read_lead(path: Path) -> tuple[dict, str]:
+    m = re.match(r"^---\n(.*?)\n---\n?(.*)$", path.read_text(), re.S)
+    if not m:
+        raise SystemExit(f"{path} is not a job-scout lead (no YAML front matter)")
+    return (yaml.safe_load(m.group(1)) or {}), m.group(2)
+
+
+def _write_lead(path: Path, meta: dict, body: str) -> None:
+    path.write_text("---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=120) + f"---\n\n{body.strip()}\n")
+
+
+def resolve_lead(q: str) -> Path:
+    p = Path(q).expanduser()
+    if p.is_file():
+        return p.resolve()
+    leads = [f for r in LEAD_ROOTS if r.exists() for f in sorted(r.glob("*.md"))]
+    exact = [f for f in leads if q in (f.stem, f.name)]
+    if not exact:
+        exact = [f for f in leads if f"\nid: {q}\n" in f.read_text()[:600]]
+    if exact:
+        return exact[0]
+    hits = [f for f in leads if q.lower() in f.stem.lower()]
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        raise SystemExit(f"no job-scout lead matches '{q}' (looked in {', '.join(rel(r) for r in LEAD_ROOTS)})")
+    raise SystemExit(f"'{q}' matches {len(hits)} leads:\n" + "\n".join(f"  {h.stem}" for h in hits[:15]))
+
+
 def cmd_new(a) -> int:
+    lead_path = lead_meta = None
+    if a.lead:
+        lead_path = resolve_lead(a.lead)
+        lead_meta, lead_body = _read_lead(lead_path)
+        a.company = a.company or str(lead_meta.get("company") or "")
+        a.role = a.role or str(lead_meta.get("title") or "")
+        posting = lead_body.split("## Posting", 1)[-1].strip()
+        url = lead_meta.get("url") or ""
+        jd_text = (f"# {a.role} at {a.company}\n\nSource: <{url}> (job-scout lead `{lead_meta.get('id')}`, "
+                   f"{lead_meta.get('source')}, posted {lead_meta.get('posted') or 'unknown'})\n\n{posting}\n")
+    if not a.company or not a.role:
+        raise SystemExit('usage: scripts/resume new "Company" "Role"   (or: scripts/resume new --lead LEAD)')
     root = LOCAL / "applications" if a.local else HOME / "applications"
     root.mkdir(parents=True, exist_ok=True)
     dest = root / (a.dir or f"{a.date}_{slug(a.company, 30)}_{slug(a.role)}")
@@ -78,6 +125,13 @@ def cmd_new(a) -> int:
     brief = re.sub(r'^company: ""', f"company: {json.dumps(a.company)}", brief, flags=re.M)
     brief = re.sub(r'^role: ""', f"role: {json.dumps(a.role)}", brief, flags=re.M)
     brief = re.sub(r'^date_created: ""', f'date_created: "{a.date}"', brief, flags=re.M)
+    if lead_meta:
+        brief = re.sub(r'^posting_url: ""', f"posting_url: {json.dumps(lead_meta.get('url') or '')}", brief, flags=re.M)
+        lead_ref = os.path.relpath(lead_path, dest)
+        if re.search(r"^lead:", brief, flags=re.M):
+            brief = re.sub(r'^lead: ""', f"lead: {json.dumps(lead_ref)}", brief, flags=re.M)
+        else:
+            brief = brief.replace("\ndate_created:", f"\nlead: {json.dumps(lead_ref)}\ndate_created:", 1)
     if a.template:
         get_template(a.template)  # fail early on a typo
         brief = re.sub(r'^template: ""', f'template: "{a.template}"', brief, flags=re.M)
@@ -87,6 +141,12 @@ def cmd_new(a) -> int:
     (dest / "brief.yaml").write_text(brief)
     if a.jd:
         (dest / "job-description.md").write_text(Path(a.jd).read_text())
+    elif lead_meta:
+        (dest / "job-description.md").write_text(jd_text)
+        lead_meta["application"] = os.path.relpath(dest, HOME)
+        if lead_meta.get("status") in (None, "new"):
+            lead_meta["status"] = "shortlisted"
+        _write_lead(lead_path, lead_meta, lead_body)
 
     copied = []
     if not a.no_copy:
@@ -101,6 +161,9 @@ def cmd_new(a) -> int:
         "Versions of this product. `vN` = sent or major rework; `vN.M` = edits.\n"
         "Tag who made each change: [owner] or [claude] (or the name of another AI harness).\n\n"
         f"## v0 ({a.date}) [{a.author}]\n- Folder created"
+        + (f" from job-scout lead `{lead_meta.get('id')}` (score {lead_meta.get('score')}; matched facts: "
+           f"{', '.join(lead_meta.get('matched_facts') or []) or 'none'}; missing must-haves: "
+           f"{', '.join(lead_meta.get('missing_must') or []) or 'none'})" if lead_meta else "")
         + (f"; starting copies: {', '.join(copied)}" if copied else "") + ".\n")
 
     if not a.local:
@@ -316,6 +379,13 @@ def cmd_sent(a) -> int:
     with open(app.path / "CHANGELOG.md", "a") as f:
         f.write(f"\n## {v} sent ({a.date}) [{a.author}]\n- Submitted. Further changes start a new version.\n")
     print(f"{app.rel()}: marked sent on {a.date} at {v}. Commit the PDF so the sent version is in history.")
+    lead = str(app.brief().get("lead") or "")
+    lp = (app.path / lead).resolve() if lead else None
+    if lp and lp.is_file():
+        meta, body = _read_lead(lp)
+        meta["status"], meta["applied_on"] = "applied", a.date
+        _write_lead(lp, meta, body)
+        print(f"job-scout lead {lp.stem}: applied")
     return 0
 
 
@@ -416,6 +486,47 @@ def cmd_base_init(a) -> int:
 WORKSPACE_FILES = {"resume": "scripts/resume", "AGENTS.md": "AGENTS.md", "CLAUDE.md": "CLAUDE.md",
                    "README.md": "README.md", "gitignore": ".gitignore"}
 WORKSPACE_MANAGED = {"resume"}          # refreshed by `workspace sync`; the others are yours once created
+JOB_SCOUT_URL = "https://github.com/agjersy/job-scout"
+
+
+def _add_job_scout(ws: Path, sync: bool) -> list[str]:
+    """job-scout, the optional job search tool, as a sibling submodule: wrapper scripts/jobs, its skills, AI notes."""
+    js = ws / "job-scout"
+    done = []
+    if not js.exists():
+        if sync:
+            return done
+        if not (ws / ".git").exists():
+            raise SystemExit(f"{ws} is not a git repo; run `git submodule add {JOB_SCOUT_URL} job-scout` there first")
+        r = subprocess.run(["git", "-C", str(ws), "submodule", "add", JOB_SCOUT_URL, "job-scout"], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"could not add the job-scout submodule:\n{r.stderr.strip()}")
+        done.append("job-scout/ (submodule)")
+    w = ws / "scripts" / "jobs"
+    w.parent.mkdir(parents=True, exist_ok=True)
+    w.write_text((TOOL / "templates" / "_workspace" / "jobs").read_text())
+    w.chmod(0o755)
+    done.append("scripts/jobs")
+    skills = js / ".claude" / "skills"
+    if skills.is_dir():
+        for d in sorted(p for p in skills.iterdir() if p.is_dir()):
+            shutil.rmtree(ws / ".claude" / "skills" / d.name, ignore_errors=True)
+            shutil.copytree(d, ws / ".claude" / "skills" / d.name)
+            done.append(f".claude/skills/{d.name}/ (job-scout)")
+    if not sync:
+        for f, line in (("AGENTS.md", "\n## Job search (job-scout)\n\n`job-scout/` is the optional job search tool (a second submodule). "
+                         "Read `job-scout/AGENTS.md`; run it as `scripts/jobs …` from this repo's root. Its leads are private "
+                         "(`local/jobs/`) unless the owner ran `scripts/jobs track`. `scripts/resume new --lead <lead>` turns a lead "
+                         "into an application. Never edit files inside `job-scout/` from this repo.\n"),
+                        ("CLAUDE.md", "\nThe job-scout notes apply when working with job search:\n\n@job-scout/CLAUDE.md\n")):
+            p = ws / f
+            if p.exists() and "job-scout" not in p.read_text():
+                p.write_text(p.read_text().rstrip() + "\n" + line)
+                done.append(f"{f} (job-scout section)")
+        gi = ws / ".gitignore"
+        if gi.exists() and "local/" not in gi.read_text():
+            gi.write_text(gi.read_text() + "\nlocal/\n")
+    return done
 
 
 def _workspace(a, sync: bool) -> int:
@@ -451,6 +562,11 @@ def _workspace(a, sync: bool) -> int:
     if not sync and not fonts.exists() and not fonts.is_symlink():
         fonts.symlink_to(Path(tool_rel) / "fonts", target_is_directory=True)   # lets `xelatex resume.tex` find fonts directly
         done.append("fonts -> " + str(Path(tool_rel) / "fonts"))
+    if getattr(a, "with_tools", None) or (sync and (ws / "job-scout").exists()):
+        for t in (a.with_tools or ["job-scout"]) if not sync else ["job-scout"]:
+            if t != "job-scout":
+                raise SystemExit(f"unknown tool '{t}' (available: job-scout)")
+            done += _add_job_scout(ws, sync)
     if not sync:
         for d in ("profile", "applications"):
             (ws / d).mkdir(exist_ok=True)
@@ -475,7 +591,8 @@ def main() -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     n = sub.add_parser("new", help="create an application folder")
-    n.add_argument("company"); n.add_argument("role")
+    n.add_argument("company", nargs="?"); n.add_argument("role", nargs="?")
+    n.add_argument("--lead", help="start from a job-scout lead (file, id, or unique part of its name)")
     n.add_argument("--jd", help="file with the job description")
     n.add_argument("--cv", action="store_true", help="also tailor the CV")
     n.add_argument("--local", action="store_true", help="private: create under local/applications/ (git-ignored)")
@@ -520,9 +637,13 @@ def main() -> int:
     wp = sub.add_parser("workspace", help="set up a private data repo that uses this builder as a git submodule") \
         .add_subparsers(dest="wcmd", required=True)
     s = wp.add_parser("init", help="create the wrapper, AI instructions, skills, .gitignore, and folders (never overwrites)")
-    s.add_argument("dir", nargs="?", help="the workspace (default: the current directory)"); s.set_defaults(fn=cmd_workspace_init)
+    s.add_argument("dir", nargs="?", help="the workspace (default: the current directory)")
+    s.add_argument("--with", dest="with_tools", action="append", metavar="TOOL",
+                   help="also add an optional tool as a sibling submodule: job-scout (job search)")
+    s.set_defaults(fn=cmd_workspace_init)
     s = wp.add_parser("sync", help="after updating the builder: refresh the wrapper and the copied skills")
-    s.add_argument("dir", nargs="?", help="the workspace (default: the current one)"); s.set_defaults(fn=cmd_workspace_sync)
+    s.add_argument("dir", nargs="?", help="the workspace (default: the current one)")
+    s.set_defaults(fn=cmd_workspace_sync, with_tools=None)
 
     a = p.parse_args()
     return a.fn(a)

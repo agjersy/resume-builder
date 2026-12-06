@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Runs job-scout (the git submodule in job-scout/) on this workspace: it reads profile/ and keeps leads in local/jobs/.
+# Same commands as job-scout's own scripts/jobs. Created by `scripts/resume workspace init --with job-scout`.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+if [ ! -x "$here/job-scout/scripts/jobs" ]; then
+  echo "fetching job-scout into job-scout/ (git submodule)..." >&2
+  git -C "$here" submodule update --init -- job-scout >&2
+fi
+JOBSCOUT_HOME="$here" exec "$here/job-scout/scripts/jobs" "$@"

@@ -27,13 +27,13 @@ from resume_lib import APP_ROOTS, LOCAL, TOOL, load_profile  # noqa: E402
 
 ALLOW = [
     "AGENTS.md", "CLAUDE.md", "README.md", "CHANGELOG.md", ".gitignore", "LICENSE",
-    ".claude/skills", ".github", "docs/WORKFLOW.md", "fonts", "scripts", "templates", "examples",
+    ".claude/skills", ".github", "docs/WORKFLOW.md", "docs/PROFILE.md", "fonts", "scripts", "templates", "examples",
     "applications/_template",
 ]
 SKIP_PARTS = {"__pycache__", ".DS_Store"}
 SKIP_SUFFIXES = {".aux", ".log", ".out", ".pyc"}
 BINARY_OK = {".otf", ".png"}
-PUBLIC_OK = ["github.com/agjersy/resume-builder"]   # the public repository's own address may appear in its docs
+PUBLIC_OK = ["github.com/agjersy/resume-builder", "github.com/agjersy/job-scout"]   # the public repository's own address may appear in its docs
 COMMON_WORDS = {"community", "education", "work", "personal", "volunteer", "school", "military", "service", "research"}           # fonts and template previews; PDFs are scanned as text
 
 
