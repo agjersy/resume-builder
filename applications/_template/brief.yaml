@@ -2,6 +2,7 @@
 company: ""                 # e.g. Acme Robotics
 role: ""                    # exact job title from the posting
 posting_url: ""             # optional
+lead: ""                    # optional: the job-scout lead this came from (set by `new --lead`)
 date_created: ""            # YYYY-MM-DD (set by scripts/resume new / init)
 
 # Your direction for this product

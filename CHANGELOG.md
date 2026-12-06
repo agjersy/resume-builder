@@ -3,6 +3,16 @@
 The tool's history: scripts, templates, docs, and AI-harness instructions. Your own products keep their history in
 `base/CHANGELOG.md` and in each application's `CHANGELOG.md`.
 
+## v2.2 (2026-12-06)
+- **job-scout integration** (the optional job search tool, a separate repo):
+  - `scripts/resume workspace init --with job-scout` adds it as a second submodule next to `builder/`, with a `scripts/jobs`
+    wrapper, its skills, and short sections in the workspace's `AGENTS.md` and `CLAUDE.md`. `workspace sync` refreshes them.
+  - `scripts/resume new --lead <lead>` starts an application from a job-scout lead: company, role, posting URL, `lead:` in
+    `brief.yaml`, and the posting as `job-description.md`. The lead is marked shortlisted and linked to the folder.
+  - `scripts/resume sent` marks the linked lead `applied`.
+- `docs/PROFILE.md`: the profile format (schema 1), including the fields other tools may read.
+- `brief.yaml` gains an optional `lead:` field.
+
 ## v2.1 (2026-12-05)
 - **Use the builder as a git submodule** of a private data repo. `scripts/resume workspace init` sets one up: a wrapper
   `scripts/resume`, `AGENTS.md` and `CLAUDE.md` that point to the builder's, copies of the skills, a `.gitignore`, a `fonts`

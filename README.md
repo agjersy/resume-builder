@@ -67,6 +67,10 @@ scripts/resume check base && scripts/resume build base                    # conf
 git commit -am "builder: update"
 ```
 
+**Job search (optional):** add [job-scout](https://github.com/agjersy/job-scout), which finds US postings that fit your
+profile and keeps the leads private: `builder/scripts/resume workspace init --with job-scout`, then `scripts/jobs init`. A lead
+becomes an application with `scripts/resume new --lead <lead>`.
+
 Prefer one repo? Clone this one and add `profile/`, `base/`, and `applications/` at its root; everything works the same.
 
 ## Templates
@@ -97,6 +101,7 @@ Nothing in `local/` is ever committed, listed in `applications/INDEX.md`, or wri
 ```bash
 scripts/resume status [APP]                  # what exists, what's missing, next step
 scripts/resume new "Company" "Role" [--template ID] [--local] [--cv] [--jd posting.txt] [--dir NAME]
+scripts/resume new --lead LEAD               # start from a job-scout lead
 scripts/resume init APP [--template ID]      # add missing files to a folder you made by hand (never overwrites)
 scripts/resume check [APP | base | DIR]      # provenance check → provenance.md (default: base)
 scripts/resume build [APP | base | DIR]      # PDFs via XeLaTeX (default: base)
@@ -106,7 +111,7 @@ scripts/resume index                         # refresh applications/INDEX.md
 scripts/resume templates                     # list templates
 scripts/resume template copy ID NEW [--local]   # your own editable copy of a template
 scripts/resume base init [--template ID]     # create base/ from a template
-scripts/resume workspace init | sync         # set up / refresh a private repo that holds this builder as a submodule
+scripts/resume workspace init [--with job-scout] | sync   # set up / refresh a private repo that holds this builder as a submodule
 # any command: --home DIR to use another workspace
 ```
 
